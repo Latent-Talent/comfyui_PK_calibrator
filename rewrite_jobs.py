@@ -11,7 +11,8 @@ import execution
 import comfy.model_management as mm
 from comfy_api.latest import io
 from .processing.datasets import load,save
-from .processing.pipeline import process,summary
+from .processing.pipeline import summary
+from .processing.scope import scoped_process
 from .processing.rewrite import SYSTEM,user_message,parse_result,derived
 from .prompt_collector import library
 
@@ -55,7 +56,7 @@ def prepare(data):
         if not isinstance(name,str) or not name.strip(): raise ValueError("Enter a new set name.")
         name=name.strip()
         if library().exists(name): raise ValueError("Output set already exists. Choose a new name.")
-    rows,report=process(load(data),data.get("options",{}))
+    rows,report=scoped_process(data)
     if not rows: raise ValueError("No prompts remain after CPU processing.")
     if mode=="preview": rows=rows[:cfg["preview_count"]]
     return dict(cfg=cfg,rows=rows,report=report,mode=mode,name=name,sources=data.get("sets",[]))
@@ -175,7 +176,7 @@ async def start_route(request):
             ident=uuid.uuid4().hex; pid=str(uuid.uuid4())
             job["cancel"]=threading.Event(); job["prompt_id"]=pid
             job["state"]=dict(id=ident,status="queued",mode=job["mode"],name=job["name"],
-                total=len(job["rows"]),done=0,changed=0,failed=0,examples=[],message="Waiting in ComfyUI queue.")
+                total=len(job["rows"]),done=0,changed=0,failed=0,examples=[],selection=job["report"]["selection"],message="Waiting in ComfyUI queue.")
             cfg=job["cfg"]
             graph={"1":{"class_type":"CLIPLoader","inputs":{"clip_name":cfg["model"],"type":cfg["clip_type"],"device":cfg["device"]}},
                 "2":{"class_type":"plato_keys.DatasetRewriteWorker","inputs":{"clip":["1",0],"request_id":ident}}}

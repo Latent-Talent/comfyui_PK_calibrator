@@ -1,5 +1,6 @@
 import { help, fieldTip } from "./setting_help.js";
 import { createRewrite } from "./prompt_rewrite.js";
+import { createScope } from "./prompt_scope.js";
 // Independent, CPU-only processing panel.
 const session = {
     sets: [], output_name: "", preset: "Diverse", import_text: "", import_format: "txt",
@@ -18,6 +19,8 @@ export function createProcessPanel(panel, {el, field, request}) {
     file.type = "file"; file.accept = ".txt,.jsonl";
     const imported = el("p", session.import_text ? "Import retained in session." : "No imported file.", panel);
     const clearImport = el("button", "Clear import", panel);
+    const scopeHost = el("div","",panel);
+    const cpuHeading=el("h3","CPU processing",panel);
     const preset = field(panel, "Processing preset", "select", session.preset, ["Clean","Diverse","Popular + diverse","Custom"]);
     const controls = el("div", "", panel); controls.className = "pk-grid";
     const labels = {normalize:"Normalize whitespace",cleanup:"Remove model invocation tags",
@@ -50,10 +53,22 @@ export function createProcessPanel(panel, {el, field, request}) {
     const report = el("pre","",panel);
     report.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto";
     let presets = {}, busy = false, llmBusy = false;
-    const rewrite=createRewrite(rewriteHost,{el,field,request,onActive(active){
+    function inputs(){return {sets:[...session.sets],import_text:session.import_text,import_format:session.import_format};}
+    function payload(){return {...inputs(),...scope.settings(),output_name:session.output_name.trim(),options:{...session.options}};}
+    const scope=createScope(scopeHost,{el,field,request,getInputs:inputs,getOptions:()=>{remember();return {...session.options};},isLLM:()=>rewrite.enabled()});
+    function updateMode(enabled){
+        analyze.textContent=enabled?"Preview rewritten prompts":"Analyze / preview";
+        save.textContent=enabled?"Rewrite and save":"Process and save";
+        analyze.title=enabled?"Rewrite the preview sample using the native LLM; no dataset saved.":help["Analyze / preview"];
+        save.title=enabled?"Rewrite the selected prompts using the native LLM and save a new set.":help["Process and save"];
+        scope.schedule();
+    }
+    const rewrite=createRewrite(rewriteHost,{el,field,request,onMode:enabled=>updateMode(enabled),onActive(active){
         llmBusy=active;analyze.disabled=save.disabled=busy||llmBusy;
+        scope.setLocked(busy||llmBusy);
         for(const c of [preset,output,file,clearImport,reload,...Object.values(toggles),...Object.values(numbers),...sets.querySelectorAll("input")])c.disabled=llmBusy;
     },onSaved:refresh});
+    updateMode(rewrite.enabled());
 
     function remember() {
         for (const [k,input] of Object.entries(toggles)) session.options[k]=input.checked;
@@ -62,7 +77,7 @@ export function createProcessPanel(panel, {el, field, request}) {
         session.preset=preset.value;
     }
     for (const input of [...Object.values(toggles),...Object.values(numbers)]) {
-        input.addEventListener("change",()=>{preset.value="Custom";remember();});
+        input.addEventListener("change",()=>{preset.value="Custom";remember();scope.schedule();});
     }
     output.addEventListener("input",remember);
     preset.onchange=async()=>{
@@ -72,19 +87,21 @@ export function createProcessPanel(panel, {el, field, request}) {
         }
         for(const [k,v] of Object.entries(presets[preset.value]||{}))
             if(toggles[k])toggles[k].checked=v;
-        remember();
+        remember();scope.schedule();
     };
     function updateSets(items){
         sets.replaceChildren();
         if(!items.length)el("p","No saved sets yet.",sets);
         const valid=new Set(items.map(x=>x.name));
+        const prior=session.sets.join("\u0000");
         session.sets=session.sets.filter(x=>valid.has(x));
+        if(prior!==session.sets.join("\u0000"))scope.schedule(true);
         for(const item of items){
             const wrap=el("label","",sets);wrap.style.cssText="flex-direction:row;align-items:center";
             const input=el("input","",wrap);input.type="checkbox";input.checked=session.sets.includes(item.name);
             fieldTip(input, "Include this saved set in the processing input. Multiple sets are merged; original records are retained.");
             input.disabled=busy||llmBusy;
-            input.onchange=()=>{session.sets=input.checked?[...new Set([...session.sets,item.name])]:session.sets.filter(x=>x!==item.name);};
+            input.onchange=()=>{session.sets=input.checked?[...new Set([...session.sets,item.name])]:session.sets.filter(x=>x!==item.name);scope.schedule(true);};
             el("span",item.name+" — "+item.count+" prompts",wrap);
         }
     }
@@ -100,12 +117,14 @@ export function createProcessPanel(panel, {el, field, request}) {
             session.import_text=await selected.text();
             session.import_format=selected.name.toLowerCase().endsWith(".jsonl")?"jsonl":"txt";
             imported.textContent=selected.name+" retained for this session.";
+            scope.schedule(true);
         }catch(error){status.textContent=error.message;}
     };
-    clearImport.onclick=()=>{session.import_text="";file.value="";imported.textContent="No imported file.";};
+    clearImport.onclick=()=>{session.import_text="";file.value="";imported.textContent="No imported file.";scope.schedule(true);};
     function render(r){
         const b=r.before,a=r.after;
-        const lines=["Before → after",
+        const s=r.selection;
+        const lines=[...(s?["Input: "+s.input+" · Matched: "+s.matched+" · Selected: "+s.selected+" · After CPU: "+s.after_cpu,""]:[]),"Before → after",
             "Prompts: "+b.count+" → "+a.count,
             "Unique normalized prompts: "+b.unique_exact+" → "+a.unique_exact,
             "Vocabulary: "+b.vocabulary+" → "+a.vocabulary,
@@ -121,25 +140,23 @@ export function createProcessPanel(panel, {el, field, request}) {
     async function run(commit){
         if(busy||llmBusy)return;
         remember();
+        if(!scope.valid()){status.textContent="Check selection and filter values.";return;}
         if(commit&&!session.output_name.trim()){status.textContent="Enter a new set name.";return;}
         if(rewrite.enabled()){
-            await rewrite.run({sets:[...session.sets],import_text:session.import_text,import_format:session.import_format,
-                output_name:session.output_name.trim(),options:{...session.options}},commit);
+            await rewrite.run(payload(),commit);
             return;
         }
-        busy=true;analyze.disabled=save.disabled=true;
+        busy=true;analyze.disabled=save.disabled=true;scope.setLocked(true);rewrite.setDisabled(true);
         status.textContent="Processing locally on CPU…";
         try{
-            const result=await request(commit?"/process/save":"/process/analyze",{
-                sets:[...session.sets],import_text:session.import_text,import_format:session.import_format,
-                output_name:session.output_name.trim(),options:{...session.options},
-            });
+            const result=await request(commit?"/process/save":"/process/analyze",payload());
             render(result);
             status.textContent=commit?"Saved "+result.saved+(result.report_saved?"":" (report could not be saved)."):"Preview complete; no files changed.";
             if(commit)await refresh();
         }catch(error){status.textContent=error.message;}
-        finally{busy=false;analyze.disabled=save.disabled=false;sets.querySelectorAll("input").forEach(x=>x.disabled=false);}
+        finally{busy=false;analyze.disabled=save.disabled=llmBusy;scope.setLocked(llmBusy);rewrite.setDisabled(false);sets.querySelectorAll("input").forEach(x=>x.disabled=llmBusy);}
     }
     analyze.onclick=()=>run(false);save.onclick=()=>run(true);
-    return {refresh,updateSets,close:()=>rewrite.close()};
+    scope.schedule(true);
+    return {refresh,updateSets,close(){scope.close();rewrite.close();}};
 }

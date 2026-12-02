@@ -52,11 +52,13 @@ def load(data):
     total = len(imported.encode("utf-8"))
     rows = []
     lib = library()
-    for name in dict.fromkeys(names):
+    for name in sorted(set(names)):
+        kind = lib.describe(name)["kind"]
         # SQLite is the source of truth. Do not export/reparse JSONL to process it.
         for row in lib.rows(name):
             row.setdefault("source", name)
             row["input_set"] = name
+            row["dataset_kind"] = kind
             total += len(json.dumps(row, ensure_ascii=False, allow_nan=False).encode("utf-8")) + 1
             if total > MAX_BYTES:
                 raise ValueError("Input exceeds 64 MiB.")
@@ -66,7 +68,7 @@ def load(data):
     if imported:
         if total > MAX_BYTES:
             raise ValueError("Input exceeds 64 MiB.")
-        rows.extend(parse_text(imported, fmt, "import"))
+        rows.extend(dict(row,dataset_kind="import") for row in parse_text(imported, fmt, "import"))
     if not rows or len(rows) > LIMIT:
         raise ValueError("Select or import between 1 and 50,000 prompts.")
     return rows

@@ -121,10 +121,11 @@ def remove_near(rows, threshold):
     return accepted
 
 
-def select(rows, config):
+def select(rows, config, preserve_order=False):
     rng = random.Random(config["seed"])
     rows = list(rows)
-    rng.shuffle(rows)
+    if not preserve_order:
+        rng.shuffle(rows)
     if config["popularity"]:
         rows.sort(key=popularity, reverse=True)
     target = config["target"] or len(rows)
@@ -149,7 +150,7 @@ def select(rows, config):
     return result
 
 
-def process(rows, raw_options):
+def process(rows, raw_options, preserve_order=False):
     config = options(raw_options)
     if len(rows) > LIMIT:
         raise ValueError("Maximum input is 50,000 prompts.")
@@ -183,7 +184,7 @@ def process(rows, raw_options):
         previous = len(cleaned)
         cleaned = remove_near(cleaned, config["threshold"])
         removed["near"] = previous - len(cleaned)
-    result = select(cleaned, config)
+    result = select(cleaned, config, preserve_order)
     removed["sampled"] = len(cleaned)-len(result)
     return result, dict(before=before, after=summary(result), removed=dict(removed),
                         options=config, engine="lexical-v1")

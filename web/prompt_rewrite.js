@@ -1,7 +1,7 @@
 import {fieldTip,tip} from "./setting_help.js";
 const session={enabled:false,model:"",clip_type:"qwen_image",device:"default",instruction:"",
     max_tokens:"512",temperature:"0.5",seed:"42",preview_count:"5",previous_count:"0",mtp:"auto",failure:"abort"};
-export function createRewrite(parent,{el,field,request,onActive,onSaved}){
+export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode}){
     const box=el("fieldset","",parent);
     box.style.cssText="margin:16px 0;padding:12px;border:1px solid var(--border-color,#666);border-radius:6px";
     el("legend","LLM prompt modification",box);
@@ -39,7 +39,7 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved}){
     const cancel=el("button","Cancel LLM processing",details);cancel.disabled=true;
     tip(cancel,"Cancel this queue job without saving a partial set.");
     const examples=el("div","",details);examples.style.cssText="max-height:420px;overflow:auto;display:grid;gap:12px";
-    let active=false,starting=false,loading=false,closed=false,polling=false,version=0,lastSaved=null,timer;
+    let active=false,starting=false,loading=false,closed=false,polling=false,version=0,lastSaved=null,timer,externalDisabled=false;
     const controls=[enabled,model,type,device,instruction,mtp,failure,reload,...Object.values(numbers)];
     function remember(){
         Object.assign(session,{enabled:enabled.checked,model:model.value||session.model,clip_type:type.value||session.clip_type,
@@ -48,7 +48,7 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved}){
         details.hidden=!enabled.checked&&!active;
     }
     for(const c of controls)c.addEventListener("input",remember);
-    enabled.onchange=()=>{remember();if(enabled.checked&&!model.options.length)loadModels();};
+    enabled.onchange=()=>{remember();onMode?.(enabled.checked);if(enabled.checked&&!model.options.length)loadModels();};
     function options(select,items,value){select.replaceChildren();for(const item of items){const o=el("option",item,select);o.value=item;}if(items.includes(value))select.value=value;}
     async function loadModels(){
         if(loading)return;
@@ -64,17 +64,18 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved}){
     reload.onclick=loadModels;
     function lock(state){
         if(active!==state){active=state;onActive(state);}
-        for(const c of controls)c.disabled=active;
-        reload.disabled=active||loading;
+        for(const c of controls)c.disabled=active||externalDisabled;
+        reload.disabled=active||loading||externalDisabled;
         details.hidden=!enabled.checked&&!active;
     }
     function render(s){
         const running=["queued","running","saving"].includes(s.status);
-        if(running){enabled.checked=true;session.enabled=true;}
+        if(running&&!enabled.checked){enabled.checked=true;session.enabled=true;onMode?.(true);}
         lock(running);
         cancel.disabled=!running||s.status==="saving";
         progress.max=Math.max(1,s.total||0);progress.value=s.done||0;
         status.textContent=s.status==="idle"?"Ready":s.status+" · "+(s.done||0)+"/"+(s.total||0)+" · "+(s.changed||0)+" changed · "+(s.failed||0)+" invalid · "+(s.message||"");
+        if(s.selection)status.textContent+=" · Input "+s.selection.input+" → matched "+s.selection.matched+" → selected "+s.selection.selected+" → after CPU "+s.selection.after_cpu;
         examples.replaceChildren();
         for(const [i,pair] of (s.examples||[]).entries()){
             const row=el("div","",examples);row.style.cssText="border:1px solid var(--border-color,#666);padding:8px;border-radius:5px";
@@ -109,5 +110,5 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved}){
     cancel.onclick=async()=>{try{render(await request("/rewrite/cancel",{}));}catch(e){hint.textContent=e.message;}};
     remember();if(enabled.checked)loadModels();
     timer=setInterval(poll,1000);poll();
-    return {enabled:()=>enabled.checked,run,close(){closed=true;clearInterval(timer);}};
+    return {enabled:()=>enabled.checked,run,setDisabled(value){externalDisabled=value;lock(active);},close(){closed=true;clearInterval(timer);}};
 }
