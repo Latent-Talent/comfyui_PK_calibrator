@@ -9,6 +9,8 @@ let dialog = null;
 const session = {
     name: "Krea2 popular", host: "civitai.red", model: "Krea 2",
     count: "2000", sort: "Most Reactions", period: "AllTime", ratings: 1, key: "",
+    provider: "Civitai", hfName: "PartiPrompts", hfDataset: "parti", hfCount: "2000",
+    hfSeed: "42", hfOffset: "0", hfMin: "10", hfMax: "1200",
 };
 
 async function request(path, data) {
@@ -81,8 +83,10 @@ function openCollector() {
     collectTab.onclick = () => tab("collect");
     processTab.onclick = () => tab("process");
     tab("collect");
-    el("p", "Collect unique public generation prompts from Civitai. No images are downloaded.", collectPanel);
-    const grid = el("div", "", collectPanel); grid.className = "pk-grid";
+    const provider = field(collectPanel, "Collection source", "select", session.provider, ["Civitai", "Hugging Face"]);
+    const civPanel = el("section", "", collectPanel);
+    el("p", "Collect unique public generation prompts from Civitai. No images are downloaded.", civPanel);
+    const grid = el("div", "", civPanel); grid.className = "pk-grid";
     const name = field(grid, "Set name", "input", session.name);
     name.maxLength = 80;
     const host = field(grid, "Source", "select", session.host, ["civitai.red", "civitai.com"]);
@@ -91,7 +95,7 @@ function openCollector() {
     count.type = "number"; count.min = 1; count.max = 10000; count.step = 1;
     const sort = field(grid, "Sort", "select", session.sort, ["Most Reactions", "Most Collected", "Most Comments", "Newest", "Random"]);
     const period = field(grid, "Period", "select", session.period, ["AllTime", "Year", "Month", "Week", "Day"]);
-    const ratingGroup = el("fieldset", "", collectPanel);
+    const ratingGroup = el("fieldset", "", civPanel);
     ratingGroup.style.cssText = "margin:12px 0;border:1px solid var(--border-color,#666);border-radius:5px;padding:10px";
     el("legend", "Content ratings", ratingGroup);
     const ratingRow = el("div", "", ratingGroup);
@@ -106,11 +110,56 @@ function openCollector() {
         el("span", label, wrap);
         return input;
     });
-    const key = field(d, "Civitai API key (or server environment variable)", "input", session.key);
+    const key = field(civPanel, "Civitai API key (or server environment variable)", "input", session.key);
     key.type = "password"; key.autocomplete = "off"; key.placeholder = "Not stored in workflows";
-    const clearKey = el("button", "Clear session API key", collectPanel);
+    const clearKey = el("button", "Clear session API key", civPanel);
     clearKey.onclick = () => { key.value = ""; session.key = ""; };
-    el("p", "Only ratings permitted by Civitai and your account are returned. Use a trusted connection or HTTPS when accessing ComfyUI remotely.", collectPanel);
+    el("p", "Only ratings permitted by Civitai and your account are returned. Use a trusted connection or HTTPS when accessing ComfyUI remotely.", civPanel);
+    const hfPanel = el("section", "", collectPanel);
+    el("p", "Stream public text datasets into the shared prompt library. No Hugging Face API key required.", hfPanel);
+    const hfGrid = el("div", "", hfPanel); hfGrid.className = "pk-grid";
+    const hfName = field(hfGrid, "Set name", "input", session.hfName); hfName.maxLength = 80;
+    const hfDataset = field(hfGrid, "Hugging Face dataset", "select", "");
+    let sourceLabels = {};
+    const hfSources = request("/collector/hf_sources").then(sources => {
+        sourceLabels = sources;
+        for (const [id, source] of Object.entries(sources)) {
+            const option = el("option", source.label, hfDataset); option.value = id;
+        }
+        hfDataset.value = session.hfDataset;
+    }).catch(error => { status.textContent = error.message; });
+    const hfFields = {};
+    for (const [id, label, min, max] of [
+        ["hfCount", "Unique prompt target", 1, 50000], ["hfSeed", "Shuffle seed", 0, 2147483647],
+        ["hfOffset", "Stream offset", 0, 5000000], ["hfMin", "Minimum characters", 1, 32000],
+        ["hfMax", "Maximum characters", 1, 32000],
+    ]) {
+        const input = field(hfGrid, label, "input", session[id]);
+        input.type = "number"; input.min = min; input.max = max; input.step = 1;
+        hfFields[id] = input;
+    }
+    const next = el("button", "Use last completed offset", hfPanel);
+    next.disabled = true;
+    let nextOffset = null;
+    let lastImportDataset = null, lastImportSeed = null;
+    next.onclick = () => {
+        if (nextOffset !== null && hfDataset.value === lastImportDataset &&
+            Number(hfFields.hfSeed.value) === lastImportSeed) {
+            hfFields.hfOffset.value = String(nextOffset); remember();
+        }
+    };
+    el("p", "Use the same dataset and seed with the returned next offset to continue a stream. Upstream dataset changes may alter ordering.", hfPanel);
+    function showProvider() {
+        civPanel.hidden = provider.value !== "Civitai";
+        hfPanel.hidden = provider.value !== "Hugging Face";
+    }
+    provider.onchange = () => { showProvider(); remember(); };
+    hfDataset.onchange = () => {
+        if (sourceLabels[hfDataset.value]) hfName.value = sourceLabels[hfDataset.value].label;
+        hfFields.hfOffset.value = "0";
+        remember();
+    };
+    showProvider();
     const actions = el("div", "", collectPanel); actions.className = "pk-actions";
     const start = el("button", "Collect and save", actions);
     const stop = el("button", "Cancel collection", actions); stop.disabled = true;
@@ -125,12 +174,14 @@ function openCollector() {
     el("p", "Choose a saved set in the calibration node’s prompt_set dropdown. Refresh that dropdown after collecting.", collectPanel);
 
     let closed = false, busy = false, polling = false, lastCompleted;
-    const inputs = [name, host, model, count, sort, period, ...ratings, key];
+    const inputs = [provider, name, host, model, count, sort, period, ...ratings, key, hfName, hfDataset, ...Object.values(hfFields)];
     const readRatings = () => ratings.reduce((mask, input) => input.checked ? mask | Number(input.value) : mask, 0);
     function remember() {
         Object.assign(session, {
             name: name.value, host: host.value, model: model.value, count: count.value,
             sort: sort.value, period: period.value, ratings: readRatings(), key: key.value,
+            provider: provider.value, hfName: hfName.value, hfDataset: hfDataset.value || session.hfDataset,
+            ...Object.fromEntries(Object.entries(hfFields).map(([k,v]) => [k,v.value])),
         });
     }
     for (const input of inputs) {
@@ -143,12 +194,13 @@ function openCollector() {
         stop.disabled = !running || busy;
         inputs.forEach(input => input.disabled = running || busy);
         clearKey.disabled = running || busy;
+        next.disabled = running || busy || nextOffset === null || hfDataset.value !== lastImportDataset || Number(hfFields.hfSeed.value) !== lastImportSeed;
         progress.max = Math.max(1, state.target || 0);
         progress.value = state.collected || 0;
         status.textContent = state.status === "idle" ? "Ready" :
             (state.name || "") + " — " + state.status + ": " + (state.collected || 0) +
             "/" + (state.target || 0) + " unique prompts; " + (state.scanned || 0) +
-            " images scanned. " + (state.message || "");
+            (state.provider === "huggingface" ? " rows scanned; next offset " + (state.next_offset || 0) + ". " : " images scanned. ") + (state.message || "");
     }
 
     async function loadSets() {
@@ -174,6 +226,12 @@ function openCollector() {
             const state = await request("/collector/status");
             if (closed || busy) return;
             render(state);
+            if (state.status === "complete" && state.provider === "huggingface") {
+                nextOffset = state.next_offset;
+                lastImportDataset = state.dataset;
+                lastImportSeed = state.seed;
+                render(state);
+            }
             if (state.status === "complete" && state.id !== lastCompleted) {
                 lastCompleted = state.id;
                 await loadSets();
@@ -185,6 +243,27 @@ function openCollector() {
     start.onclick = async () => {
         if (busy) return;
         remember();
+        if (provider.value === "Hugging Face") {
+            await hfSources;
+            if (busy) return;
+            if (!hfDataset.value) { status.textContent = "No Hugging Face datasets available."; return; }
+            if (!Object.values(hfFields).every(input => input.value !== "" && input.checkValidity())) {
+                status.textContent = "Check the Hugging Face numeric settings."; return;
+            }
+            busy = true; start.disabled = true; stop.disabled = true;
+            try {
+                const state = await request("/collector/hf_start", {
+                    name: hfName.value, dataset: hfDataset.value, count: Number(hfFields.hfCount.value),
+                    seed: Number(hfFields.hfSeed.value), offset: Number(hfFields.hfOffset.value),
+                    min_chars: Number(hfFields.hfMin.value), max_chars: Number(hfFields.hfMax.value),
+                });
+                lastImportDataset = hfDataset.value;
+                lastImportSeed = Number(hfFields.hfSeed.value);
+                nextOffset = null;
+                busy = false; render(state);
+            } catch (error) { busy = false; start.disabled = false; status.textContent = error.message; }
+            return;
+        }
         const ratingMask = session.ratings;
         if (!ratingMask) { status.textContent = "Select at least one content rating."; return; }
         busy = true; start.disabled = true; stop.disabled = true;

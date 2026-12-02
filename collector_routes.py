@@ -2,15 +2,18 @@
 import asyncio
 import json
 import uuid
+import threading
 
 from aiohttp import web
 from server import PromptServer
 
 from .prompt_collector import collect, publish, set_info, set_names, validate_config, library
+from . import hf_collector
 
 routes = PromptServer.instance.routes
 state = {"status": "idle", "collected": 0, "scanned": 0, "pages": 0, "target": 0}
 task = None
+hf_cancel = None
 
 
 @routes.get("/pk_calibrator/set_names")
@@ -47,7 +50,7 @@ async def run_job(config, key):
 
 @routes.post("/pk_calibrator/collector/start")
 async def start(request):
-    global task
+    global task, hf_cancel
     try:
         data = await request.json()
         config, key = await asyncio.to_thread(validate_config, data)
@@ -59,15 +62,77 @@ async def start(request):
     if task is not None and not task.done():
         return web.json_response({"error": "A collection is already running."}, status=409)
     state.clear()
-    state.update(id=uuid.uuid4().hex, name=config["name"], status="running",
+    hf_cancel = None
+    state.update(id=uuid.uuid4().hex, name=config["name"], provider="civitai", status="running",
                  collected=0, scanned=0, pages=0, target=config["count"], message="")
     task = asyncio.create_task(run_job(config, key))
+    return web.json_response(dict(state), status=202)
+
+
+@routes.get("/pk_calibrator/collector/hf_sources")
+async def hf_sources(request):
+    return web.json_response(hf_collector.SOURCES)
+
+
+async def run_hf_job(config, cancelled):
+    loop = asyncio.get_running_loop()
+    job_id = state["id"]
+
+    def update(**changes):
+        def apply():
+            if state.get("id") == job_id and state["status"] == "running" and not cancelled.is_set():
+                state.update(changes)
+        loop.call_soon_threadsafe(apply)
+
+    try:
+        rows, next_offset = await asyncio.to_thread(hf_collector.collect, config, cancelled, update)
+        if cancelled.is_set():
+            state.update(status="cancelled", message="Cancelled; no set published.")
+            return
+        if not rows:
+            raise RuntimeError("No matching prompts at this offset. Check the dataset or length filters.")
+        # Publish synchronously once streaming is finished so cancellation cannot race the transaction.
+        publish(config["name"], rows, metadata=dict(config, next_offset=next_offset))
+        state.update(status="complete", collected=len(rows), next_offset=next_offset,
+                     message="Saved." if len(rows) == config["count"] else
+                     "Saved fewer prompts than requested; stream exhausted or scan limit reached.")
+    except (ValueError, RuntimeError) as exc:
+        state.update(status="cancelled" if cancelled.is_set() else "error",
+                     message="Cancelled; no set published." if cancelled.is_set() else str(exc))
+    except Exception:
+        state.update(status="cancelled" if cancelled.is_set() else "error",
+                     message="Cancelled; no set published." if cancelled.is_set() else
+                     "Hugging Face import failed. Check connectivity, dataset availability and local storage.")
+
+
+@routes.post("/pk_calibrator/collector/hf_start")
+async def hf_start(request):
+    global task, hf_cancel
+    if task is not None and not task.done():
+        return web.json_response({"error": "A collection is already running."}, status=409)
+    try:
+        data = await request.json()
+        config = await asyncio.to_thread(hf_collector.validate, data, library())
+    except (ValueError, TypeError, OSError) as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    if task is not None and not task.done():
+        return web.json_response({"error": "A collection is already running."}, status=409)
+    hf_cancel = threading.Event()
+    state.clear()
+    state.update(id=uuid.uuid4().hex, name=config["name"], provider="huggingface",
+                 status="running", collected=0, scanned=0, pages=0,
+                 target=config["count"], dataset=config["dataset"], seed=config["seed"], next_offset=config["offset"], message="Connecting to Hugging Face…")
+    task = asyncio.create_task(run_hf_job(config, hf_cancel))
     return web.json_response(dict(state), status=202)
 
 
 @routes.post("/pk_calibrator/collector/cancel")
 async def cancel(request):
     if task is not None and not task.done():
+        if hf_cancel is not None:
+            hf_cancel.set()
+            state.update(message="Cancelling after the current stream read…")
+            return web.json_response(dict(state))
         task.cancel()
         try:
             await task
