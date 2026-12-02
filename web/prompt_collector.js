@@ -386,14 +386,25 @@ app.registerExtension({
         appInstance.extensionManager.registerSidebarTab({
             id: "plato-keys-dataset-manager", icon: "pi pi-database",
             title: "Dataset Manager", tooltip: "Plato Keys Dataset Manager", type: "custom",
+            // Current ComfyUI consumes the toggle when this returns true.
+            // Do not activate a sidebar panel or disturb the currently open sidebar.
+            onToggle: () => {
+                openCollector();
+                return true;
+            },
+            // Required for custom-tab registration. Older frontends without
+            // onToggle still open the modal on first activation.
             render: host => {
                 host.replaceChildren();
-                const content = el("div", "", host);
-                content.style.cssText = "padding:16px;display:grid;gap:12px";
-                el("h3", "Plato Keys", content);
-                el("p", "Shared prompt library and dataset processing", content);
-                const button = el("button", "Open Dataset Manager", content);
-                button.onclick = () => openCollector();
+                // Legacy sidebar activation: close it through its own toggle
+                // command before opening the modal, where the command exists.
+                queueMicrotask(() => {
+                    if (!host.isConnected) return;
+                    appInstance.extensionManager.command?.execute?.(
+                        "Workspace.ToggleSidebarTab.plato-keys-dataset-manager"
+                    );
+                    openCollector();
+                });
             },
         });
     },
