@@ -159,14 +159,34 @@ function openCollector() {
     loadSets(); poll();
 }
 
-const command = "platoKeys.promptCollector.open";
-const menuItem = () => ({content: "Plato Keys: Prompt Collector", callback: openCollector});
 app.registerExtension({
     name: "PlatoKeys.PromptCollector",
-    commands: [{id: command, label: "Prompt Collector", function: openCollector}],
-    menuCommands: [{path: ["Plato Keys"], commands: [command]}],
-    getCanvasMenuItems() { return [menuItem()]; },
-    getNodeMenuItems(node) {
-        return node.comfyClass === "plato_keys.CalibrateLocal" ? [menuItem()] : [];
+    nodeCreated(node) {
+        if (node.comfyClass !== "plato_keys.CalibrateLocal" &&
+            node.constructor?.comfyClass !== "plato_keys.CalibrateLocal") return;
+        if (node.widgets?.some(widget => widget.name === "pk_prompt_collector_link")) return;
+
+        const link = document.createElement("a");
+        link.href = "#";
+        link.textContent = "Open Prompt Collector";
+        link.style.cssText = "display:flex;align-items:center;justify-content:center;height:24px;font:12px system-ui;color:var(--link-color,#66aaff);text-decoration:underline;cursor:pointer;";
+        link.addEventListener("pointerdown", event => event.stopPropagation());
+        link.addEventListener("click", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            openCollector();
+        });
+
+        if (typeof node.addDOMWidget === "function") {
+            const widget = node.addDOMWidget("pk_prompt_collector_link", "custom", link, {
+                serialize: false,
+                hideOnZoom: true,
+            });
+            widget.computeSize = width => [width, 24];
+        } else {
+            // Keep access on the node even on frontends without DOM widgets.
+            node.addWidget("button", "Open Prompt Collector", null, openCollector, {serialize: false});
+        }
+        node.setDirtyCanvas?.(true, true);
     },
 });

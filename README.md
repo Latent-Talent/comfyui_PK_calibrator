@@ -30,7 +30,7 @@ The extension registers one calibration node (`plato_keys.CalibrateLocal`). Work
 
 ## Prompt Collector
 
-Open **Plato Keys → Prompt Collector** in ComfyUI's top menu, or right-click the canvas or the calibration node and choose **Plato Keys: Prompt Collector**. Enter a set name, Civitai base model (default Krea 2), unique prompt target, sort and time period. Provide a Civitai API key in the modal or set CIVITAI_API_KEY in ComfyUI's server environment. The key is not saved to disk, browser storage, workflows, or logs. Use a trusted local connection or HTTPS for remote access.
+Click **Open Prompt Collector** directly on the Calibrate Plato Key (Local Models) node. Enter a set name, Civitai base model (default Krea 2), unique prompt target, sort and time period. Provide a Civitai API key in the modal or set CIVITAI_API_KEY in ComfyUI's server environment. The key is not saved to disk, browser storage, workflows, or logs. Use a trusted local connection or HTTPS for remote access.
 
 The collector uses Civitai's official image metadata API, restricted to PG results, and downloads no images. It follows cursors, retries transient rate limits, skips missing metadata, deduplicates normalized prompts, and saves the original positive prompt alongside source ID, model, and reaction counts. Collection runs outside the generation queue; closing the modal does not stop it. Reopen it to view progress or cancel. Cancelled/failed jobs do not publish a set. A nonempty shortfall can be saved if the API is exhausted or the page limit is reached.
 
