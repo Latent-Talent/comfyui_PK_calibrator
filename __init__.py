@@ -44,6 +44,7 @@ class Calibrate(io.ComfyNode):
                 io.String.Input("cache_directory",default="",advanced=True),
                 io.String.Input("target_layers",default="",advanced=True),
                 io.Boolean.Input("concat_source_layers",default=False,advanced=True),
+                io.Boolean.Input("append_hf_prompts",default=False,optional=True,advanced=True),
             ],
             outputs=[Key.Output(display_name="plato_key"),io.String.Output(display_name="key_path"),
                      io.String.Output(display_name="report"),io.String.Output(display_name="key_files"),
@@ -89,6 +90,7 @@ class LegacyCalibrator(io.ComfyNode):
                 io.String.Input("custom_prompts",default="",multiline=True),
                 io.String.Input("prompts_file",default="",optional=True),
                 io.String.Input("cache_directory",default="",optional=True),
+                io.Boolean.Input("append_hf_prompts",default=False,optional=True),
             ],outputs=[io.String.Output(display_name="key_files"),io.String.Output(display_name="calibration_log")])
     @classmethod
     def fingerprint_inputs(cls, **kwargs):

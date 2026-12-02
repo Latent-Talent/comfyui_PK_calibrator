@@ -79,7 +79,8 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
         batch_size=1, max_length=256, save_dtype="fp16", seed=42, output_name="",
         source_layers="", lora_rank=64, lora_epochs=3, lora_lr=0.0001,
         lora_batch=256, lora_device="auto", custom_prompts="", target_clip_type="auto",
-        prompts_file="", cache_directory="", target_layers="", concat_source_layers=False):
+        prompts_file="", cache_directory="", target_layers="", concat_source_layers=False,
+        append_hf_prompts=False):
     available = models()
     if source not in available or target not in available:
         raise ValueError("Choose existing source and target checkpoints.")
@@ -159,6 +160,13 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
             cmd[2] = str(Path(__file__).with_name("lora_calibrate.py"))
             cmd += ["--upstream", str(root), "--rank", str(lora_rank), "--epochs", str(lora_epochs),
                     "--lr", str(lora_lr), "--train-batch", str(lora_batch), "--fit-device", lora_device]
+        if append_hf_prompts and (custom_prompts.strip() or prompts_file.strip()):
+            # Mix in the child process so streaming is logged and cancellable.
+            cmd[2] = str(Path(__file__).with_name("prompt_mix.py"))
+            if method == "ridge_lora":
+                cmd.append("--ridge-lora")
+            else:
+                cmd += ["--upstream", str(root)]
         env = dict(os.environ, TMPDIR=cache, TEMP=cache, TMP=cache, PYTHONUNBUFFERED="1")
         mm.throw_exception_if_processing_interrupted()
         mm.unload_all_models()
