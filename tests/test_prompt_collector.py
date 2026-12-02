@@ -44,6 +44,29 @@ class CollectorTests(unittest.TestCase):
         self.assertIsNone(m.extract(dict(item, browsingLevel=4), "Krea 2"))
         self.assertIsNone(m.extract(dict(item, meta=None), "Krea 2"))
 
+    def test_rating_filter(self):
+        m = self.module
+        item = {"id": 1, "baseModel": "Krea 2", "meta": {"prompt": "test prompt"}}
+        for bit in (1, 2, 4, 8, 16):
+            rated = dict(item, browsingLevel=bit)
+            self.assertIsNotNone(m.extract(rated, "Krea 2", bit))
+            self.assertIsNone(m.extract(rated, "Krea 2", 31 ^ bit))
+        for invalid in (0, 32, 33, 64, "1", True):
+            self.assertIsNone(m.extract(dict(item, browsingLevel=invalid), "Krea 2", 31))
+        self.assertIsNone(m.extract(item, "Krea 2", 31))
+        self.assertIsNotNone(m.extract(dict(item, nsfwLevel="Soft"), "Krea 2", 2))
+        self.assertIsNone(m.extract(dict(item, nsfwLevel="X"), "Krea 2", 8))
+        self.assertIsNotNone(m.extract(dict(item, nsfwLevel="X"), "Krea 2", 24))
+
+    def test_rating_config(self):
+        m = self.module
+        data = {"name": "Example", "api_key": "example-key"}
+        self.assertEqual(m.validate_config(data)[0]["ratings"], 1)
+        self.assertEqual(m.validate_config(dict(data, ratings=5))[0]["ratings"], 5)
+        for invalid in (0, 32, -1, True, "3"):
+            with self.assertRaises(ValueError):
+                m.validate_config(dict(data, ratings=invalid))
+
     def test_config(self):
         m = self.module
         config, key = m.validate_config({"name": "Example", "api_key": "example-key"})

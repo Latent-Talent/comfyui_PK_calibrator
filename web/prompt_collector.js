@@ -65,9 +65,24 @@ function openCollector() {
     count.type = "number"; count.min = 1; count.max = 10000; count.step = 1;
     const sort = field(grid, "Sort", "select", "Most Reactions", ["Most Reactions", "Most Collected", "Most Comments", "Newest", "Random"]);
     const period = field(grid, "Period", "select", "AllTime", ["AllTime", "Year", "Month", "Week", "Day"]);
+    const ratingGroup = el("fieldset", "", d);
+    ratingGroup.style.cssText = "margin:12px 0;border:1px solid var(--border-color,#666);border-radius:5px;padding:10px";
+    el("legend", "Content ratings", ratingGroup);
+    const ratingRow = el("div", "", ratingGroup);
+    ratingRow.style.cssText = "display:flex;flex-wrap:wrap;gap:12px;align-items:center";
+    const ratings = [["PG", 1], ["PG-13", 2], ["R", 4], ["X", 8], ["XXX", 16]].map(([label, bit]) => {
+        const wrap = el("label", "", ratingRow);
+        wrap.style.cssText = "display:flex;flex-direction:row;align-items:center;gap:4px";
+        const input = el("input", "", wrap);
+        input.type = "checkbox";
+        input.checked = bit === 1;
+        input.value = String(bit);
+        el("span", label, wrap);
+        return input;
+    });
     const key = field(d, "Civitai API key (or server environment variable)", "input", "");
     key.type = "password"; key.autocomplete = "off"; key.placeholder = "Not stored in workflows";
-    el("p", "PG metadata only. Use a trusted connection or HTTPS when accessing ComfyUI remotely.", d);
+    el("p", "Only ratings permitted by Civitai and your account are returned. Use a trusted connection or HTTPS when accessing ComfyUI remotely.", d);
     const actions = el("div", "", d); actions.className = "pk-actions";
     const start = el("button", "Collect and save", actions);
     const stop = el("button", "Cancel collection", actions); stop.disabled = true;
@@ -81,7 +96,7 @@ function openCollector() {
     el("p", "Choose a saved set in the calibration node’s prompt_set dropdown. Refresh that dropdown after collecting.", d);
 
     let closed = false, busy = false, polling = false, lastCompleted;
-    const inputs = [name, host, model, count, sort, period, key];
+    const inputs = [name, host, model, count, sort, period, ...ratings, key];
     function render(state) {
         const running = state.status === "running";
         start.disabled = running || busy;
@@ -123,11 +138,13 @@ function openCollector() {
     }
     start.onclick = async () => {
         if (busy) return;
+        const ratingMask = ratings.reduce((mask, input) => input.checked ? mask | Number(input.value) : mask, 0);
+        if (!ratingMask) { status.textContent = "Select at least one content rating."; return; }
         busy = true; start.disabled = true; stop.disabled = true;
         try {
             const state = await request("/collector/start", {
                 name: name.value, host: host.value, base_model: model.value,
-                count: Number(count.value), sort: sort.value, period: period.value, api_key: key.value,
+                count: Number(count.value), sort: sort.value, period: period.value, ratings: ratingMask, api_key: key.value,
             });
             key.value = "";
             busy = false;
