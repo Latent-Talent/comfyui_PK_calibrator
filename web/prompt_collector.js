@@ -415,6 +415,7 @@ function openCollector() {
     d.addEventListener("close", () => {
         closed = true;
         clearInterval(timer);
+        processor.close();
         remember();
         key.value = "";
         d.remove();

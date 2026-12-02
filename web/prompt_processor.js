@@ -1,4 +1,5 @@
 import { help, fieldTip } from "./setting_help.js";
+import { createRewrite } from "./prompt_rewrite.js";
 // Independent, CPU-only processing panel.
 const session = {
     sets: [], output_name: "", preset: "Diverse", import_text: "", import_format: "txt",
@@ -39,6 +40,7 @@ export function createProcessPanel(panel, {el, field, request}) {
         const input = field(controls,label,"input",String(session.options[key]));
         input.type="number";input.min=min;input.max=max;input.step=step;numbers[key]=input;
     }
+    const rewriteHost = el("div","",panel);
     const output = field(panel, "New set name", "input", session.output_name);
     output.maxLength = 80;
     const actions = el("div", "", panel); actions.className="pk-actions";
@@ -47,7 +49,11 @@ export function createProcessPanel(panel, {el, field, request}) {
     const status = el("p","",panel); status.setAttribute("role","status");
     const report = el("pre","",panel);
     report.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto";
-    let presets = {}, busy = false;
+    let presets = {}, busy = false, llmBusy = false;
+    const rewrite=createRewrite(rewriteHost,{el,field,request,onActive(active){
+        llmBusy=active;analyze.disabled=save.disabled=busy||llmBusy;
+        for(const c of [preset,output,file,clearImport,reload,...Object.values(toggles),...Object.values(numbers),...sets.querySelectorAll("input")])c.disabled=llmBusy;
+    },onSaved:refresh});
 
     function remember() {
         for (const [k,input] of Object.entries(toggles)) session.options[k]=input.checked;
@@ -77,7 +83,7 @@ export function createProcessPanel(panel, {el, field, request}) {
             const wrap=el("label","",sets);wrap.style.cssText="flex-direction:row;align-items:center";
             const input=el("input","",wrap);input.type="checkbox";input.checked=session.sets.includes(item.name);
             fieldTip(input, "Include this saved set in the processing input. Multiple sets are merged; original records are retained.");
-            input.disabled=busy;
+            input.disabled=busy||llmBusy;
             input.onchange=()=>{session.sets=input.checked?[...new Set([...session.sets,item.name])]:session.sets.filter(x=>x!==item.name);};
             el("span",item.name+" — "+item.count+" prompts",wrap);
         }
@@ -113,9 +119,14 @@ export function createProcessPanel(panel, {el, field, request}) {
         report.textContent=lines.join("\n");
     }
     async function run(commit){
-        if(busy)return;
+        if(busy||llmBusy)return;
         remember();
         if(commit&&!session.output_name.trim()){status.textContent="Enter a new set name.";return;}
+        if(rewrite.enabled()){
+            await rewrite.run({sets:[...session.sets],import_text:session.import_text,import_format:session.import_format,
+                output_name:session.output_name.trim(),options:{...session.options}},commit);
+            return;
+        }
         busy=true;analyze.disabled=save.disabled=true;
         status.textContent="Processing locally on CPU…";
         try{
@@ -130,5 +141,5 @@ export function createProcessPanel(panel, {el, field, request}) {
         finally{busy=false;analyze.disabled=save.disabled=false;sets.querySelectorAll("input").forEach(x=>x.disabled=false);}
     }
     analyze.onclick=()=>run(false);save.onclick=()=>run(true);
-    return {refresh,updateSets};
+    return {refresh,updateSets,close:()=>rewrite.close()};
 }
