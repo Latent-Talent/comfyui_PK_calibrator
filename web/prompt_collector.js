@@ -110,10 +110,47 @@ function openCollector() {
         el("span", label, wrap);
         return input;
     });
-    const key = field(civPanel, "Civitai API key (or server environment variable)", "input", session.key);
-    key.type = "password"; key.autocomplete = "off"; key.placeholder = "Not stored in workflows";
-    const clearKey = el("button", "Clear session API key", civPanel);
-    clearKey.onclick = () => { key.value = ""; session.key = ""; };
+    const key = field(civPanel, "Civitai API key", "input", session.key);
+    key.type = "password"; key.autocomplete = "off"; key.placeholder = "Enter new key";
+    const keyActions = el("div", "", civPanel); keyActions.className = "pk-actions";
+    const saveKey = el("button", "Save API key", keyActions);
+    const clearKey = el("button", "Clear saved API key", keyActions);
+    const keyStatus = el("p", "Checking saved credential…", civPanel);
+    keyStatus.setAttribute("role", "status");
+    let credentialBusy = false, collectionRunning = false;
+    function showCredential(info) {
+        key.placeholder = info.saved ? "Saved on server — enter to replace" :
+            info.environment ? "Using server environment key" : "Enter new key";
+        keyStatus.textContent = info.saved ? "API key saved on server. Leave blank to reuse." :
+            info.environment ? "Using CIVITAI_API_KEY from server environment." : "No saved API key.";
+    }
+    async function loadCredential() {
+        try { const info = await request("/collector/credential"); if (!closed && !credentialBusy) showCredential(info); }
+        catch (error) { if (!closed) keyStatus.textContent = error.message; }
+    }
+    function lockCredential() {
+        key.disabled = saveKey.disabled = clearKey.disabled = credentialBusy || busy || collectionRunning;
+        if (credentialBusy) start.disabled = true;
+    }
+    async function updateCredential(action) {
+        if (credentialBusy || busy || collectionRunning) return;
+        if (action === "save" && !key.value.trim()) { keyStatus.textContent = "Enter an API key first."; return; }
+        credentialBusy = true; lockCredential();
+        try {
+            const data = {action};
+            if (action === "save") data.api_key = key.value;
+            const info = await request("/collector/credential", data);
+            key.value = ""; session.key = "";
+            if (!closed) showCredential(info);
+        } catch (error) {
+            if (!closed) keyStatus.textContent = error.message;
+        } finally {
+            credentialBusy = false;
+            if (!closed) { lockCredential(); start.disabled = busy || collectionRunning; }
+        }
+    }
+    saveKey.onclick = () => updateCredential("save");
+    clearKey.onclick = () => updateCredential("clear");
     el("p", "Only ratings permitted by Civitai and your account are returned. Use a trusted connection or HTTPS when accessing ComfyUI remotely.", civPanel);
     const hfPanel = el("section", "", collectPanel);
     el("p", "Stream public text datasets into the shared prompt library. No Hugging Face API key required.", hfPanel);
@@ -190,10 +227,11 @@ function openCollector() {
     }
     function render(state) {
         const running = state.status === "running";
-        start.disabled = running || busy;
+        collectionRunning = running;
+        start.disabled = running || busy || credentialBusy;
         stop.disabled = !running || busy;
         inputs.forEach(input => input.disabled = running || busy);
-        clearKey.disabled = running || busy;
+        lockCredential();
         next.disabled = running || busy || nextOffset === null || hfDataset.value !== lastImportDataset || Number(hfFields.hfSeed.value) !== lastImportSeed;
         progress.max = Math.max(1, state.target || 0);
         progress.value = state.collected || 0;
@@ -241,7 +279,7 @@ function openCollector() {
         } finally { polling = false; }
     }
     start.onclick = async () => {
-        if (busy) return;
+        if (busy || credentialBusy || collectionRunning) return;
         remember();
         if (provider.value === "Hugging Face") {
             await hfSources;
@@ -272,8 +310,10 @@ function openCollector() {
                 name: name.value, host: host.value, base_model: model.value,
                 count: Number(count.value), sort: sort.value, period: period.value, ratings: ratingMask, api_key: key.value,
             });
+            key.value = ""; session.key = "";
             busy = false;
             render(state);
+            loadCredential();
         } catch (error) {
             busy = false; start.disabled = false;
             status.textContent = error.message;
@@ -299,7 +339,7 @@ function openCollector() {
     }, {once:true});
     d.showModal();
     const timer = setInterval(poll, 1000);
-    loadSets(); poll();
+    loadSets(); loadCredential(); poll();
 }
 
 app.registerExtension({

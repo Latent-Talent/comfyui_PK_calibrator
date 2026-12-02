@@ -8,7 +8,7 @@ from aiohttp import web
 from server import PromptServer
 
 from .prompt_collector import collect, publish, set_info, set_names, validate_config, library
-from . import hf_collector
+from . import hf_collector, civitai_credentials
 
 routes = PromptServer.instance.routes
 state = {"status": "idle", "collected": 0, "scanned": 0, "pages": 0, "target": 0}
@@ -24,6 +24,34 @@ async def names(request):
 @routes.get("/pk_calibrator/sets")
 async def sets(request):
     return web.json_response({"sets": await asyncio.to_thread(set_info), "library": await asyncio.to_thread(library().stats)})
+
+
+@routes.get("/pk_calibrator/collector/credential")
+async def credential_status(request):
+    try:
+        return web.json_response(civitai_credentials.status(), headers={"Cache-Control": "no-store"})
+    except (OSError, ValueError):
+        return web.json_response({"error": "Could not read saved Civitai credential."}, status=500)
+
+
+@routes.post("/pk_calibrator/collector/credential")
+async def credential_update(request):
+    try:
+        data = await request.json()
+        if not isinstance(data, dict):
+            raise ValueError("Invalid credential request.")
+        action = data.get("action")
+        if action == "save":
+            civitai_credentials.save_key(data.get("api_key"))
+        elif action == "clear":
+            civitai_credentials.clear_key()
+        else:
+            raise ValueError("Invalid credential action.")
+        return web.json_response(civitai_credentials.status(), headers={"Cache-Control": "no-store"})
+    except ValueError:
+        return web.json_response({"error": "Invalid credential request or API key."}, status=400)
+    except OSError:
+        return web.json_response({"error": "Could not update saved Civitai credential."}, status=500)
 
 
 @routes.get("/pk_calibrator/collector/status")
@@ -59,8 +87,15 @@ async def start(request):
                                   else "Invalid JSON request."}, status=400)
     except (TypeError, AttributeError):
         return web.json_response({"error": "Invalid collection settings."}, status=400)
+    except OSError:
+        return web.json_response({"error": "Could not read saved Civitai credential or library."}, status=500)
     if task is not None and not task.done():
         return web.json_response({"error": "A collection is already running."}, status=409)
+    if data.get("api_key", "").strip():
+        try:
+            civitai_credentials.save_key(key)
+        except OSError:
+            return web.json_response({"error": "Could not save Civitai credential."}, status=500)
     state.clear()
     hf_cancel = None
     state.update(id=uuid.uuid4().hex, name=config["name"], provider="civitai", status="running",

@@ -12,11 +12,15 @@ class CollectorTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        with patch.dict(sys.modules, {"folder_paths": SimpleNamespace(models_dir=self.tmp.name)}):
+        with patch.dict(sys.modules, {"folder_paths": SimpleNamespace(models_dir=self.tmp.name, get_user_directory=lambda: self.tmp.name)}):
             self.module = importlib.import_module("prompt_collector")
         self.patcher = patch.object(self.module, "folder_paths", SimpleNamespace(models_dir=self.tmp.name))
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
+        credentials = importlib.import_module("civitai_credentials")
+        key_patcher = patch.object(credentials, "key_path", return_value=Path(self.tmp.name) / "private" / "civitai.key")
+        key_patcher.start()
+        self.addCleanup(key_patcher.stop)
 
     def test_set_publish_and_resolve(self):
         m = self.module
@@ -66,6 +70,17 @@ class CollectorTests(unittest.TestCase):
         for invalid in (0, 32, -1, True, "3"):
             with self.assertRaises(ValueError):
                 m.validate_config(dict(data, ratings=invalid))
+
+    def test_saved_key_fallback(self):
+        credentials = importlib.import_module("civitai_credentials")
+        credentials.save_key("saved-key")
+        config, key = self.module.validate_config({"name": "Example"})
+        self.assertEqual(key, "saved-key")
+        self.assertNotIn("api_key", config)
+        self.assertEqual(credentials.status()["saved"], True)
+        self.assertEqual(self.module.validate_config({"name": "Example", "api_key": "override"})[1], "override")
+        credentials.clear_key()
+        self.assertFalse(credentials.status()["saved"])
 
     def test_config(self):
         m = self.module

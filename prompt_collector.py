@@ -11,8 +11,10 @@ import aiohttp
 import folder_paths
 if __package__:
     from .prompt_library import PromptLibrary
+    from .civitai_credentials import resolve_key
 else:
     from prompt_library import PromptLibrary
+    from civitai_credentials import resolve_key
 
 NONE = "(none)"
 HOSTS = {"civitai.red", "civitai.com"}
@@ -71,9 +73,7 @@ def validate_config(data):
         raise ValueError("Specify one valid Civitai base model.")
     if type(count) is not int or not 1 <= count <= 10000:
         raise ValueError("Prompt target must be between 1 and 10,000.")
-    key = data.get("api_key", "").strip() or os.environ.get("CIVITAI_API_KEY", "").strip()
-    if not key or len(key) > 512 or any(c.isspace() for c in key):
-        raise ValueError("Provide a valid Civitai API key.")
+    key = resolve_key(data.get("api_key", ""))
     return {"name": name, "host": host, "model": model,
             "sort": sort, "period": period, "count": count, "ratings": ratings}, key
 
