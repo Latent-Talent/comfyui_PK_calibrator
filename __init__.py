@@ -3,6 +3,10 @@ from comfy_api.latest import io, ComfyExtension
 from .runner import choices, clip_types, run, upstream
 import sys
 import json
+from .prompt_collector import NONE, set_names, resolve_set
+from . import collector_routes  # register HTTP routes
+
+WEB_DIRECTORY = "./web"
 
 Key = io.Custom("PLATO_KEY")
 
@@ -45,6 +49,8 @@ class Calibrate(io.ComfyNode):
                 io.String.Input("target_layers",default="",advanced=True),
                 io.Boolean.Input("concat_source_layers",default=False,advanced=True),
                 io.Boolean.Input("append_hf_prompts",default=False,optional=True,advanced=True),
+                io.Combo.Input("prompt_set", options=set_names(), default=NONE, optional=True,
+                               remote=io.RemoteOptions(route="/pk_calibrator/set_names", refresh_button=True)),
             ],
             outputs=[Key.Output(display_name="plato_key"),io.String.Output(display_name="key_path"),
                      io.String.Output(display_name="report"),io.String.Output(display_name="key_files"),
@@ -53,7 +59,20 @@ class Calibrate(io.ComfyNode):
     def fingerprint_inputs(cls, **kwargs):
         return float("nan")
     @classmethod
-    def execute(cls, **kwargs):
+    def validate_inputs(cls, prompt_set=NONE):
+        try:
+            if prompt_set != NONE:
+                resolve_set(prompt_set)
+            return True
+        except ValueError as exc:
+            return str(exc)
+
+    @classmethod
+    def execute(cls, prompt_set=NONE, **kwargs):
+        if prompt_set != NONE:
+            if kwargs.get("custom_prompts", "").strip() or kwargs.get("prompts_file", "").strip():
+                raise ValueError("Select a saved prompt set OR provide inline/file prompts, not both.")
+            kwargs["prompts_file"] = str(resolve_set(prompt_set))
         paths, log, report=run(**kwargs)
         method=kwargs.get("method","ridge")
         chosen=paths["ridge" if method=="all" else method]

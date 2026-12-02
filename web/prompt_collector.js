@@ -1,0 +1,172 @@
+import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
+
+const root = "/pk_calibrator";
+let dialog = null;
+
+async function request(path, data) {
+    const response = await api.fetchApi(root + path, data === undefined ? {} : {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(data),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || "Request failed (" + response.status + ")");
+    return body;
+}
+
+function el(tag, text, parent) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (parent) parent.append(node);
+    return node;
+}
+
+function field(parent, label, tag, value, options) {
+    const wrap = el("label", "", parent);
+    el("span", label, wrap);
+    const input = el(tag, "", wrap);
+    if (options) for (const item of options) {
+        const option = el("option", item, input);
+        option.value = item;
+    }
+    input.value = value;
+    return input;
+}
+
+function openCollector() {
+    if (dialog?.open) return;
+    const d = dialog = el("dialog", "", document.body);
+    d.className = "pk-prompt-collector";
+    const style = el("style", "", d);
+    style.textContent = `
+      .pk-prompt-collector{background:var(--comfy-menu-bg,#242424);color:var(--input-text,#eee);border:1px solid var(--border-color,#666);border-radius:10px;width:min(680px,92vw);max-height:88vh;padding:22px;box-sizing:border-box;font:14px system-ui;overflow:auto}
+      .pk-prompt-collector::backdrop{background:rgba(0,0,0,.55)}
+      .pk-prompt-collector h2,.pk-prompt-collector h3{margin:0 0 12px}
+      .pk-prompt-collector .pk-head,.pk-prompt-collector .pk-actions{display:flex;justify-content:space-between;align-items:center;gap:8px}
+      .pk-prompt-collector .pk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:12px}
+      .pk-prompt-collector label{display:flex;flex-direction:column;gap:5px}
+      .pk-prompt-collector input,.pk-prompt-collector select,.pk-prompt-collector button{font:inherit;color:inherit;background:var(--comfy-input-bg,#343434);border:1px solid var(--border-color,#666);border-radius:5px;padding:8px;min-width:0}
+      .pk-prompt-collector button{cursor:pointer}.pk-prompt-collector button:disabled{opacity:.45;cursor:default}
+      .pk-prompt-collector p{line-height:1.45;margin:10px 0}
+      .pk-prompt-collector progress{width:100%;height:16px}
+      .pk-prompt-collector ul{max-height:155px;overflow:auto;margin:8px 0;padding-left:22px}
+      .pk-prompt-collector hr{border:0;border-top:1px solid var(--border-color,#666);margin:18px 0}
+    `;
+    const header = el("div", "", d); header.className = "pk-head";
+    el("h2", "Plato Keys — Prompt Collector", header);
+    const close = el("button", "Close", header); close.onclick = () => d.close();
+    el("p", "Collect unique public generation prompts from Civitai. No images are downloaded.", d);
+    const grid = el("div", "", d); grid.className = "pk-grid";
+    const name = field(grid, "Set name", "input", "Krea2 popular");
+    name.maxLength = 80;
+    const host = field(grid, "Source", "select", "civitai.red", ["civitai.red", "civitai.com"]);
+    const model = field(grid, "Base model", "input", "Krea 2");
+    const count = field(grid, "Unique prompt target", "input", "2000");
+    count.type = "number"; count.min = 1; count.max = 10000; count.step = 1;
+    const sort = field(grid, "Sort", "select", "Most Reactions", ["Most Reactions", "Most Collected", "Most Comments", "Newest", "Random"]);
+    const period = field(grid, "Period", "select", "AllTime", ["AllTime", "Year", "Month", "Week", "Day"]);
+    const key = field(d, "Civitai API key (or server environment variable)", "input", "");
+    key.type = "password"; key.autocomplete = "off"; key.placeholder = "Not stored in workflows";
+    el("p", "PG metadata only. Use a trusted connection or HTTPS when accessing ComfyUI remotely.", d);
+    const actions = el("div", "", d); actions.className = "pk-actions";
+    const start = el("button", "Collect and save", actions);
+    const stop = el("button", "Cancel collection", actions); stop.disabled = true;
+    const progress = el("progress", "", d); progress.max = 1; progress.value = 0;
+    const status = el("p", "Checking collector…", d); status.setAttribute("role", "status");
+    el("hr", "", d);
+    const setsHeader = el("div", "", d); setsHeader.className = "pk-head";
+    el("h3", "Saved prompt sets", setsHeader);
+    const refresh = el("button", "Refresh", setsHeader);
+    const list = el("ul", "", d);
+    el("p", "Choose a saved set in the calibration node’s prompt_set dropdown. Refresh that dropdown after collecting.", d);
+
+    let closed = false, busy = false, polling = false, lastCompleted;
+    const inputs = [name, host, model, count, sort, period, key];
+    function render(state) {
+        const running = state.status === "running";
+        start.disabled = running || busy;
+        stop.disabled = !running || busy;
+        inputs.forEach(input => input.disabled = running || busy);
+        progress.max = Math.max(1, state.target || 0);
+        progress.value = state.collected || 0;
+        status.textContent = state.status === "idle" ? "Ready" :
+            (state.name || "") + " — " + state.status + ": " + (state.collected || 0) +
+            "/" + (state.target || 0) + " unique prompts; " + (state.scanned || 0) +
+            " images scanned. " + (state.message || "");
+    }
+
+    async function loadSets() {
+        try {
+            const data = await request("/sets");
+            if (closed) return;
+            list.replaceChildren();
+            if (!data.sets.length) el("li", "No saved sets yet.", list);
+            for (const set of data.sets) el("li", set.name + " — " + set.count + " prompts", list);
+        } catch (error) {
+            if (!closed) { list.replaceChildren(); el("li", error.message, list); }
+        }
+    }
+    async function poll() {
+        if (closed || polling || busy) return;
+        polling = true;
+        try {
+            const state = await request("/collector/status");
+            if (closed || busy) return;
+            render(state);
+            if (state.status === "complete" && state.id !== lastCompleted) {
+                lastCompleted = state.id;
+                await loadSets();
+            }
+        } catch (error) {
+            if (!closed) status.textContent = error.message;
+        } finally { polling = false; }
+    }
+    start.onclick = async () => {
+        if (busy) return;
+        busy = true; start.disabled = true; stop.disabled = true;
+        try {
+            const state = await request("/collector/start", {
+                name: name.value, host: host.value, base_model: model.value,
+                count: Number(count.value), sort: sort.value, period: period.value, api_key: key.value,
+            });
+            key.value = "";
+            busy = false;
+            render(state);
+        } catch (error) {
+            busy = false; start.disabled = false;
+            status.textContent = error.message;
+        }
+    };
+    stop.onclick = async () => {
+        busy = true; stop.disabled = true;
+        try {
+            const state = await request("/collector/cancel", {});
+            busy = false; render(state);
+        } catch (error) {
+            busy = false; stop.disabled = false; status.textContent = error.message;
+        }
+    };
+    refresh.onclick = loadSets;
+    d.addEventListener("close", () => {
+        closed = true;
+        clearInterval(timer);
+        key.value = "";
+        d.remove();
+        if (dialog === d) dialog = null;
+    }, {once:true});
+    d.showModal();
+    const timer = setInterval(poll, 1000);
+    loadSets(); poll();
+}
+
+const command = "platoKeys.promptCollector.open";
+const menuItem = () => ({content: "Plato Keys: Prompt Collector", callback: openCollector});
+app.registerExtension({
+    name: "PlatoKeys.PromptCollector",
+    commands: [{id: command, label: "Prompt Collector", function: openCollector}],
+    menuCommands: [{path: ["Plato Keys"], commands: [command]}],
+    getCanvasMenuItems() { return [menuItem()]; },
+    getNodeMenuItems(node) {
+        return node.comfyClass === "plato_keys.CalibrateLocal" ? [menuItem()] : [];
+    },
+});
