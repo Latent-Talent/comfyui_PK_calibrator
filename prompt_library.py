@@ -1,0 +1,170 @@
+"""Shared SQLite library. Original text is immutable; membership retains provenance."""
+from contextlib import contextmanager
+from pathlib import Path
+import json
+import os
+import re
+import sqlite3
+import tempfile
+
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}\Z")
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS prompts(
+    id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, normalized TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS datasets(
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, metadata TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS memberships(
+    dataset_id INTEGER NOT NULL REFERENCES datasets(id),
+    ordinal INTEGER NOT NULL, prompt_id INTEGER NOT NULL REFERENCES prompts(id),
+    source TEXT NOT NULL, base_model TEXT NOT NULL, rating INTEGER,
+    metadata TEXT NOT NULL, PRIMARY KEY(dataset_id,ordinal)
+);
+CREATE INDEX IF NOT EXISTS membership_prompt ON memberships(prompt_id);
+CREATE INDEX IF NOT EXISTS membership_model ON memberships(base_model);
+CREATE INDEX IF NOT EXISTS membership_source ON memberships(source);
+CREATE INDEX IF NOT EXISTS membership_rating ON memberships(rating);
+CREATE TABLE IF NOT EXISTS legacy_errors(
+    name TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL, error TEXT NOT NULL
+);
+"""
+
+def validate_name(name):
+    if not isinstance(name,str) or not NAME.fullmatch(name) or name.endswith((".", " ")):
+        raise ValueError("Use a set name of 1–80 letters, numbers, spaces, underscores, dots or hyphens.")
+    return name
+
+def dump(value):
+    return json.dumps(value,ensure_ascii=False,separators=(",",":"),allow_nan=False)
+
+class PromptLibrary:
+    def __init__(self,root):
+        self.root=Path(root)
+        self.root.mkdir(parents=True,exist_ok=True)
+        self.path=self.root/"library.sqlite3"
+
+    @contextmanager
+    def connect(self):
+        db=sqlite3.connect(self.path,timeout=30)
+        try:
+            db.row_factory=sqlite3.Row
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA busy_timeout=30000")
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA)
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def _insert(self,db,name,rows,kind,metadata):
+        validate_name(name)
+        if db.execute("SELECT 1 FROM datasets WHERE name=?",(name,)).fetchone():
+            raise FileExistsError("A set with this name already exists.")
+        ds=db.execute("INSERT INTO datasets(name,kind,metadata) VALUES(?,?,?)",
+                      (name,kind,dump(metadata or {}))).lastrowid
+        count=0
+        for raw in rows:
+            if isinstance(raw,str): raw={"prompt":raw}
+            if not isinstance(raw,dict): raise ValueError("Invalid prompt record.")
+            text=next((raw[k] for k in ("prompt","Prompt","text","caption")
+                       if isinstance(raw.get(k),str)),None)
+            if text is None or len(text)>32000: raise ValueError("Invalid prompt text.")
+            row=dict(raw)
+            row.pop("prompt",None)
+            db.execute("INSERT OR IGNORE INTO prompts(text,normalized) VALUES(?,?)",
+                       (text," ".join(text.casefold().split())))
+            pid=db.execute("SELECT id FROM prompts WHERE text=?",(text,)).fetchone()[0]
+            rating=row.get("rating_bits")
+            if type(rating) is not int or not 1<=rating<=31: rating=None
+            db.execute("""INSERT INTO memberships(dataset_id,ordinal,prompt_id,source,base_model,rating,metadata)
+                        VALUES(?,?,?,?,?,?,?)""",
+                       (ds,count,pid,str(row.get("source") or "unknown"),
+                        str(row.get("base_model") or ""),rating,dump(row)))
+            count+=1
+            if count>50000: raise ValueError("Maximum dataset size is 50,000 prompts.")
+        if not count: raise ValueError("Cannot save an empty dataset.")
+        return count
+
+    def migrate(self):
+        # Legacy files are never modified. Successful imports are identified by name.
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing={r[0] for r in db.execute("SELECT name FROM datasets")}
+            errors={r["name"]:(r["size"],r["mtime"]) for r in db.execute("SELECT * FROM legacy_errors")}
+            for path in sorted(self.root.glob("*.jsonl")):
+                if path.is_symlink() or not path.is_file() or path.stem in existing: continue
+                try:
+                    validate_name(path.stem)
+                    st=path.stat()
+                except (ValueError,OSError): continue
+                if errors.get(path.stem)==(st.st_size,st.st_mtime_ns): continue
+                db.execute("SAVEPOINT legacy")
+                try:
+                    if st.st_size>64*1024*1024: raise ValueError("File exceeds 64 MiB.")
+                    meta={"legacy_file":path.name}
+                    report=path.with_suffix(".report.json")
+                    if report.is_file() and not report.is_symlink() and report.stat().st_size<=1024*1024:
+                        try: meta["report"]=json.loads(report.read_text(encoding="utf-8"))
+                        except (ValueError,OSError): pass
+                    with path.open(encoding="utf-8") as stream:
+                        self._insert(db,path.stem,(json.loads(line) for line in stream if line.strip()),"legacy",meta)
+                    db.execute("DELETE FROM legacy_errors WHERE name=?",(path.stem,))
+                    db.execute("RELEASE legacy")
+                except (ValueError,OSError,OverflowError) as exc:
+                    db.execute("ROLLBACK TO legacy")
+                    db.execute("RELEASE legacy")
+                    db.execute("INSERT OR REPLACE INTO legacy_errors VALUES(?,?,?,?)",
+                               (path.stem,st.st_size,st.st_mtime_ns,str(exc)[:300]))
+
+    def exists(self,name):
+        validate_name(name)
+        self.migrate()
+        with self.connect() as db:
+            return db.execute("SELECT 1 FROM datasets WHERE name=?",(name,)).fetchone() is not None
+
+    def publish(self,name,rows,kind="collected",metadata=None):
+        self.migrate()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return self._insert(db,name,rows,kind,metadata)
+
+    def info(self):
+        self.migrate()
+        with self.connect() as db:
+            return [dict(r) for r in db.execute("""SELECT d.name,count(m.ordinal) AS count
+                FROM datasets d JOIN memberships m ON d.id=m.dataset_id GROUP BY d.id ORDER BY d.name""")]
+
+    def stats(self):
+        self.migrate()
+        with self.connect() as db:
+            result={k:db.execute("SELECT count(*) FROM "+table).fetchone()[0]
+                    for k,table in (("prompts","prompts"),("datasets","datasets"),("memberships","memberships"))}
+            result["migration_errors"]=[dict(r) for r in db.execute("SELECT name,error FROM legacy_errors")]
+            return result
+
+    def rows(self,name):
+        validate_name(name)
+        self.migrate()
+        with self.connect() as db:
+            ds=db.execute("SELECT id FROM datasets WHERE name=?",(name,)).fetchone()
+            if ds is None: raise ValueError("Saved prompt set does not exist: "+name)
+            return [dict(json.loads(r["metadata"]),prompt=r["text"]) for r in db.execute(
+                """SELECT p.text,m.metadata FROM memberships m JOIN prompts p ON m.prompt_id=p.id
+                   WHERE m.dataset_id=? ORDER BY m.ordinal""",(ds[0],))]
+
+    def export(self,name):
+        rows=self.rows(name)
+        root=self.root/".exports"
+        root.mkdir(exist_ok=True)
+        dest=root/(name+".jsonl")
+        fd,tmp=tempfile.mkstemp(prefix=".export_",dir=root)
+        try:
+            with os.fdopen(fd,"w",encoding="utf-8") as stream:
+                for row in rows: stream.write(dump(row)+"\n")
+            os.replace(tmp,dest)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+        return dest

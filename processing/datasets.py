@@ -1,6 +1,6 @@
 """Load bounded, named local datasets or browser-supplied text."""
 import json
-from ..prompt_collector import resolve_set, set_path, publish
+from ..prompt_collector import resolve_set, set_path, publish, library
 from .pipeline import LIMIT
 
 MAX_BYTES = 64 * 1024 * 1024
@@ -73,12 +73,12 @@ def save(name, rows, report, sources):
     if path.exists() or path.is_symlink():
         raise ValueError("Output set already exists.")
     # Store provenance per row, and a separate report next to the set.
-    publish(name, rows)
+    publish(name, rows, kind="processed", metadata=dict(report, input_sets=sources))
     report_path = path.with_suffix(".report.json")
     try:
         with report_path.open("x", encoding="utf-8") as stream:
             json.dump(dict(report, input_sets=sources), stream, ensure_ascii=False, indent=2)
     except OSError:
-        # A valid prompt set is still usable; report availability is explicit.
-        return False
+        # The report is already stored transactionally in SQLite.
+        return True
     return True

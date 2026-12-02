@@ -5,11 +5,14 @@ import asyncio
 import json
 import os
 import re
-import tempfile
 from pathlib import Path
 
 import aiohttp
 import folder_paths
+if __package__:
+    from .prompt_library import PromptLibrary
+else:
+    from prompt_library import PromptLibrary
 
 NONE = "(none)"
 HOSTS = {"civitai.red", "civitai.com"}
@@ -31,27 +34,20 @@ def set_path(name):
     return set_dir() / (name + ".jsonl")
 
 
+def library():
+    return PromptLibrary(set_dir())
+
+
 def resolve_set(name):
-    path = set_path(name)
-    if path.is_symlink() or not path.is_file():
-        raise ValueError("Saved prompt set does not exist: " + name)
-    return path
+    return library().export(name)
 
 
 def set_names():
-    return [NONE] + sorted(p.stem for p in set_dir().glob("*.jsonl")
-                           if p.is_file() and not p.is_symlink()
-                           and NAME.fullmatch(p.stem) and not p.stem.endswith((".", " ")))
+    return [NONE] + [item["name"] for item in library().info()]
 
 
 def set_info():
-    out = []
-    for name in set_names()[1:]:
-        path = resolve_set(name)
-        with path.open(encoding="utf-8") as stream:
-            count = sum(1 for line in stream if line.strip())
-        out.append({"name": name, "count": count})
-    return out
+    return library().info()
 
 
 def validate_config(data):
@@ -59,7 +55,7 @@ def validate_config(data):
         raise ValueError("Invalid request.")
     name = data.get("name", "").strip()
     path = set_path(name)
-    if path.exists() or path.is_symlink():
+    if path.exists() or path.is_symlink() or library().exists(name):
         raise ValueError("A set with this name already exists.")
     host = data.get("host", "civitai.red")
     model = data.get("base_model", "Krea 2").strip()
@@ -124,17 +120,8 @@ def dedupe_key(prompt):
     return " ".join(prompt.casefold().split())
 
 
-def publish(name, rows):
-    dest = set_path(name)
-    # Reserve a unique temporary file, then link atomically without overwriting.
-    fd, temp = tempfile.mkstemp(prefix=".collect_", dir=dest.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            for row in rows:
-                stream.write(json.dumps(row, ensure_ascii=False) + "\n")
-        os.link(temp, dest)
-    finally:
-        Path(temp).unlink(missing_ok=True)
+def publish(name, rows, kind="collected", metadata=None):
+    return library().publish(name, rows, kind, metadata)
 
 
 async def get_page(session, endpoint, params):

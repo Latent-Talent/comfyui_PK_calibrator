@@ -6,7 +6,7 @@ import uuid
 from aiohttp import web
 from server import PromptServer
 
-from .prompt_collector import collect, publish, set_info, set_names, validate_config
+from .prompt_collector import collect, publish, set_info, set_names, validate_config, library
 
 routes = PromptServer.instance.routes
 state = {"status": "idle", "collected": 0, "scanned": 0, "pages": 0, "target": 0}
@@ -15,12 +15,12 @@ task = None
 
 @routes.get("/pk_calibrator/set_names")
 async def names(request):
-    return web.json_response(set_names())
+    return web.json_response(await asyncio.to_thread(set_names))
 
 
 @routes.get("/pk_calibrator/sets")
 async def sets(request):
-    return web.json_response({"sets": set_info()})
+    return web.json_response({"sets": await asyncio.to_thread(set_info), "library": await asyncio.to_thread(library().stats)})
 
 
 @routes.get("/pk_calibrator/collector/status")
@@ -31,7 +31,7 @@ async def status(request):
 async def run_job(config, key):
     try:
         rows = await collect(config, key, state.update)
-        publish(config["name"], rows)
+        publish(config["name"], rows, metadata=config)
         state.update(status="complete", collected=len(rows),
                      message=("Saved." if len(rows) == config["count"] else
                               "Saved fewer prompts than requested; feed exhausted or page limit reached."))
@@ -50,7 +50,7 @@ async def start(request):
     global task
     try:
         data = await request.json()
-        config, key = validate_config(data)
+        config, key = await asyncio.to_thread(validate_config, data)
     except ValueError as exc:
         return web.json_response({"error": str(exc) if not isinstance(exc, json.JSONDecodeError)
                                   else "Invalid JSON request."}, status=400)

@@ -3,7 +3,7 @@ from comfy_api.latest import io, ComfyExtension
 from .runner import choices, clip_types, run, upstream
 import sys
 import json
-from .prompt_collector import NONE, set_names, resolve_set
+from .prompt_collector import NONE, set_names, resolve_set, library
 from . import collector_routes, processing_routes  # register HTTP routes
 
 WEB_DIRECTORY = "./web"
@@ -62,7 +62,8 @@ class Calibrate(io.ComfyNode):
     def validate_inputs(cls, prompt_set=NONE):
         try:
             if prompt_set != NONE:
-                resolve_set(prompt_set)
+                if not library().exists(prompt_set):
+                    raise ValueError("Saved prompt set does not exist: " + prompt_set)
             return True
         except ValueError as exc:
             return str(exc)

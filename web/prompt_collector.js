@@ -60,7 +60,7 @@ function openCollector() {
       .pk-prompt-collector hr{border:0;border-top:1px solid var(--border-color,#666);margin:18px 0}
     `;
     const header = el("div", "", d); header.className = "pk-head";
-    el("h2", "Plato Keys — Prompt Collector", header);
+    el("h2", "Plato Keys — Dataset Manager", header);
     const close = el("button", "Close", header); close.onclick = () => d.close();
     const tabs = el("div", "", d); tabs.style.cssText = "display:flex;gap:8px;margin:12px 0";
     const collectTab = el("button", "Collect", tabs);
@@ -120,6 +120,7 @@ function openCollector() {
     const setsHeader = el("div", "", collectPanel); setsHeader.className = "pk-head";
     el("h3", "Saved prompt sets", setsHeader);
     const refresh = el("button", "Refresh", setsHeader);
+    const librarySummary = el("p", "", collectPanel);
     const list = el("ul", "", collectPanel);
     el("p", "Choose a saved set in the calibration node’s prompt_set dropdown. Refresh that dropdown after collecting.", collectPanel);
 
@@ -155,6 +156,10 @@ function openCollector() {
             const data = await request("/sets");
             if (closed) return;
             list.replaceChildren();
+            const stats = data.library;
+            if (stats) librarySummary.textContent = stats.prompts.toLocaleString() + " unique prompt texts · " +
+                stats.datasets.toLocaleString() + " sets · " + stats.memberships.toLocaleString() + " memberships" +
+                (stats.migration_errors?.length ? " · " + stats.migration_errors.length + " legacy imports need attention" : "");
             if (!data.sets.length) el("li", "No saved sets yet.", list);
             for (const set of data.sets) el("li", set.name + " — " + set.count + " prompts", list);
             processor.updateSets(data.sets);
@@ -220,6 +225,23 @@ function openCollector() {
 
 app.registerExtension({
     name: "PlatoKeys.PromptCollector",
+    commands: [{id: "platoKeys.datasetManager.open", label: "Dataset Manager", function: () => openCollector()}],
+    menuCommands: [{path: ["Plato Keys"], commands: ["platoKeys.datasetManager.open"]}],
+    async setup(appInstance) {
+        appInstance.extensionManager.registerSidebarTab({
+            id: "plato-keys-dataset-manager", icon: "pi pi-database",
+            title: "Dataset Manager", tooltip: "Plato Keys Dataset Manager", type: "custom",
+            render: host => {
+                host.replaceChildren();
+                const content = el("div", "", host);
+                content.style.cssText = "padding:16px;display:grid;gap:12px";
+                el("h3", "Plato Keys", content);
+                el("p", "Shared prompt library and dataset processing", content);
+                const button = el("button", "Open Dataset Manager", content);
+                button.onclick = () => openCollector();
+            },
+        });
+    },
     nodeCreated(node) {
         if (node.comfyClass !== "plato_keys.CalibrateLocal" &&
             node.constructor?.comfyClass !== "plato_keys.CalibrateLocal") return;
@@ -227,7 +249,7 @@ app.registerExtension({
 
         const link = document.createElement("a");
         link.href = "#";
-        link.textContent = "Open Prompt Collector";
+        link.textContent = "Open Dataset Manager";
         link.style.cssText = "display:flex;align-items:center;justify-content:center;height:24px;font:12px system-ui;color:var(--link-color,#66aaff);text-decoration:underline;cursor:pointer;";
         link.addEventListener("pointerdown", event => event.stopPropagation());
         link.addEventListener("click", event => {
@@ -244,7 +266,7 @@ app.registerExtension({
             widget.computeSize = width => [width, 24];
         } else {
             // Keep access on the node even on frontends without DOM widgets.
-            node.addWidget("button", "Open Prompt Collector", null, openCollector, {serialize: false});
+            node.addWidget("button", "Open Dataset Manager", null, openCollector, {serialize: false});
         }
         addCalibrationPresets(node);
         node.setDirtyCanvas?.(true, true);

@@ -30,11 +30,11 @@ The extension registers one calibration node (`plato_keys.CalibrateLocal`). Work
 
 ## Prompt Collector
 
-Click **Open Prompt Collector** directly on the Calibrate Plato Key (Local Models) node. Enter a set name, Civitai base model (default Krea 2), unique prompt target, sort, time period, and content ratings. Provide a Civitai API key in the modal or set CIVITAI_API_KEY in ComfyUI's server environment. The modal retains the API key and collection settings in page memory when closed and reopened, including after collecting a set. Reloading or closing the browser tab clears them. Use Clear session API key to discard the remembered key manually. The key is not saved to disk, browser storage, workflows, or logs. Use a trusted local connection or HTTPS for remote access.
+Open **Dataset Manager** from the Plato Keys application menu, sidebar, or Calibrate Plato Key (Local Models) node. Enter a set name, Civitai base model (default Krea 2), unique prompt target, sort, time period, and content ratings. Provide a Civitai API key in the modal or set CIVITAI_API_KEY in ComfyUI's server environment. The modal retains the API key and collection settings in page memory when closed and reopened, including after collecting a set. Reloading or closing the browser tab clears them. Use Clear session API key to discard the remembered key manually. The key is not saved to disk, browser storage, workflows, or logs. Use a trusted local connection or HTTPS for remote access.
 
 The collector uses Civitai's official image metadata API, with a selectable content-rating mask (PG, PG-13, R, X, XXX), and downloads no images. PG is selected by default; select any combination. Civitai account, regional and API restrictions still apply. Blocked and unknown ratings are rejected. Precise numeric ratings are saved with the prompt metadata. It follows cursors, retries transient rate limits, skips missing metadata, deduplicates normalized prompts, and saves the original positive prompt alongside source ID, model, and reaction counts. Collection runs outside the generation queue; closing the modal does not stop it. Reopen it to view progress or cancel. Cancelled/failed jobs do not publish a set. A nonempty shortfall can be saved if the API is exhausted or the page limit is reached.
 
-Saved JSONL files live in `models/plato_prompt_sets/` on the ComfyUI server. In **Calibrate Plato Key (Local Models)**, refresh the `prompt_set` dropdown and choose the named set. Leave `custom_prompts` and `prompts_file` blank when using a saved set. The existing quality/total prompt budget and `append_hf_prompts` behavior still apply. Select (none) to return to manual/Hugging Face collection. Review dataset reuse rights before redistribution.
+Saved sets live in the local SQLite library under `models/plato_prompt_sets/`; JSONL exports are generated for calibration. In **Calibrate Plato Key (Local Models)**, refresh the `prompt_set` dropdown and choose the named set. Leave `custom_prompts` and `prompts_file` blank when using a saved set. The existing quality/total prompt budget and `append_hf_prompts` behavior still apply. Select (none) to return to manual/Hugging Face collection. Review dataset reuse rights before redistribution.
 
 ## Processing and presets
 
@@ -50,3 +50,7 @@ git pull
 ```
 
 Restart ComfyUI. GPU calibration and integration with quantized checkpoints require local validation.
+
+## Application-wide prompt library
+
+Open Plato Keys → Dataset Manager from the application menu, the Dataset Manager sidebar button, or the calibrator link. All access points open the same modal and share page-session settings. The SQLite database lives in `models/plato_prompt_sets/library.sqlite3`. It stores immutable exact prompt text, dataset membership, source/model/rating metadata, and processing reports. Existing root JSONL files are imported by name without modification; invalid imports are counted in the library summary. New collections and processed sets are stored in SQLite. Selecting a dataset for calibration materializes a compatible JSONL snapshot under `.exports/`. The database is the source of truth; retain it (with a proper SQLite backup) when moving installations. No GPU/vector caching or separate Prepare tab is included yet.
