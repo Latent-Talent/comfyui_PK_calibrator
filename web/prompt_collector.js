@@ -245,6 +245,9 @@ function openCollector() {
     const refresh = el("button", "Refresh", setsHeader);
     const librarySummary = el("p", "", collectPanel);
     const list = el("ul", "", collectPanel);
+    list.style.cssText = "list-style:none;padding-left:0;max-height:240px";
+    const setStatus = el("p", "", collectPanel); setStatus.setAttribute("role","status");
+    let deletingSet = false;
     el("p", "Choose a saved set in the calibration node’s prompt_set dropdown. Refresh that dropdown after collecting.", collectPanel);
 
     let closed = false, busy = false, polling = false, lastCompleted;
@@ -293,7 +296,38 @@ function openCollector() {
                 stats.datasets.toLocaleString() + " sets · " + stats.memberships.toLocaleString() + " memberships" +
                 (stats.migration_errors?.length ? " · " + stats.migration_errors.length + " legacy imports need attention" : "");
             if (!data.sets.length) el("li", "No saved sets yet.", list);
-            for (const set of data.sets) el("li", set.name + " — " + set.count + " prompts", list);
+            for (const set of data.sets) {
+                const row = el("li", "", list);
+                row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 0";
+                const label = el("span", set.name + " — " + set.count.toLocaleString() + " prompts", row);
+                label.style.cssText = "min-width:0;overflow-wrap:anywhere";
+                const remove = el("button", "Delete", row);
+                remove.type = "button";
+                remove.disabled = deletingSet;
+                remove.style.cssText = "flex-shrink:0;color:var(--error-text,#f08080)";
+                remove.setAttribute("aria-label", "Delete " + set.name);
+                tip(remove, "Delete this set and prompt texts not used by any other saved set. Shared prompts and other datasets remain intact.");
+                remove.onclick = async () => {
+                    if (deletingSet) return;
+                    if (!confirm("Delete \"" + set.name + "\" (" + set.count + " prompts)?\n\nPrompts used by other sets will be kept. Workflows selecting this set will need a new selection. This cannot be undone in the Dataset Manager.")) return;
+                    deletingSet = true;
+                    list.querySelectorAll("button").forEach(button => button.disabled = true);
+                    setStatus.textContent = "Deleting " + set.name + "…";
+                    try {
+                        const result = await request("/sets/delete", {name:set.name,confirm:true});
+                        setStatus.textContent = "Deleted " + result.name + " · " +
+                            result.unique_prompts_removed.toLocaleString() + " unshared prompt texts removed; " +
+                            result.unique_prompts_retained.toLocaleString() + " shared prompt texts retained.";
+                        await loadSets();
+                        await poll();
+                    } catch (error) {
+                        setStatus.textContent = "Delete failed: " + error.message;
+                    } finally {
+                        deletingSet = false;
+                        list.querySelectorAll("button").forEach(button => button.disabled = false);
+                    }
+                };
+            }
             processor.updateSets(data.sets);
             preparer.updateSets(data.sets);
         } catch (error) {

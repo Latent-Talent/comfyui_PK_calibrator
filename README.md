@@ -68,3 +68,7 @@ Hover over settings in Collect, Process and Prepare for context-specific help, i
 The sidebar icon uses ComfyUI's `onToggle` callback to open the existing Dataset Manager modal without activating a sidebar. Older frontends use a best-effort fallback through their sidebar toggle command.
 
 Processing reads saved datasets directly from SQLite. JSONL imports use actual LF/CRLF record boundaries and report invalid line numbers; calibration exports escape Unicode separators. Collection status distinguishes providers and preserves rejected-start errors until another attempt or provider change. Existing datasets do not need to be collected again.
+
+### Delete saved sets
+
+Use Delete next to a set in Collect → Saved prompt sets, then confirm. Deletion transactionally removes the set, its memberships and any of its prompt texts not referenced by another set. Other collected, processed and prepared sets remain independent. The name becomes available for reuse, and Process/Prepare lists refresh. Refresh the node's prompt_set dropdown and select another set in workflows referencing a deleted name. Legacy JSONL originals, old report sidecars and generated calibration exports are retained on disk to avoid deleting backups or disrupting in-flight reads; a database tombstone prevents automatic reimport of a deleted legacy filename. Rename a legacy JSONL file to a new set name if you intentionally want to import it again. Deletion is not an undoable operation in the UI and does not guarantee physical erasure or immediate SQLite disk-space reclamation.

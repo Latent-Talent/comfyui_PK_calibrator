@@ -26,6 +26,26 @@ async def sets(request):
     return web.json_response({"sets": await asyncio.to_thread(set_info), "library": await asyncio.to_thread(library().stats)})
 
 
+@routes.post("/pk_calibrator/sets/delete")
+async def delete_set(request):
+    try:
+        data = await request.json()
+        if not isinstance(data, dict) or data.get("confirm") is not True:
+            raise ValueError("Explicit deletion confirmation is required.")
+        name = data.get("name")
+        if task is not None and not task.done() and state.get("name") == name:
+            return web.json_response({"error": "Wait until this collection finishes or cancel it first."}, status=409)
+        result = await asyncio.to_thread(library().delete, name)
+        if state.get("name") == name and (task is None or task.done()):
+            state.clear()
+            state.update(status="idle", collected=0, scanned=0, pages=0, target=0)
+        return web.json_response(result)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    except (OSError, TypeError):
+        return web.json_response({"error": "Could not delete the saved set."}, status=500)
+
+
 @routes.get("/pk_calibrator/collector/credential")
 async def credential_status(request):
     try:

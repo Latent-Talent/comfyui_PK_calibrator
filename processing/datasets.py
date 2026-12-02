@@ -75,16 +75,9 @@ def load(data):
 def save(name, rows, report, sources):
     if not rows:
         raise ValueError("No prompts remain after processing.")
-    path = set_path(name)
-    if path.exists() or path.is_symlink() or library().exists(name):
+    set_path(name)
+    if library().exists(name):
         raise ValueError("Output set already exists. Choose a new name; the original set is unchanged.")
-    # Store provenance per row, and a separate report next to the set.
+    # SQLite is authoritative; avoid stale sidecar reports if a name is reused.
     publish(name, rows, kind="processed", metadata=dict(report, input_sets=sources))
-    report_path = path.with_suffix(".report.json")
-    try:
-        with report_path.open("x", encoding="utf-8") as stream:
-            json.dump(dict(report, input_sets=sources), stream, ensure_ascii=False, indent=2)
-    except OSError:
-        # The report is already stored transactionally in SQLite.
-        return True
     return True

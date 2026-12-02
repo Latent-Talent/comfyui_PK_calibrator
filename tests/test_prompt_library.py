@@ -33,3 +33,36 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(lib.info(),[])
             self.assertEqual(len(lib.stats()["migration_errors"]),1)
             self.assertTrue(p.exists())
+
+    def test_delete_preserves_shared_and_prepared_sets(self):
+        with tempfile.TemporaryDirectory() as root:
+            lib=PromptLibrary(root)
+            lib.publish("A",[{"prompt":"shared"},{"prompt":"only A"},{"prompt":"shared"}])
+            lib.publish("Prepared",[{"prompt":"shared","prepared_split":"train"}],kind="prepared")
+            result=lib.delete("A")
+            self.assertEqual(result["memberships_removed"],3)
+            self.assertEqual(result["unique_prompts_removed"],1)
+            self.assertEqual(result["unique_prompts_retained"],1)
+            self.assertEqual(lib.stats()["prompts"],1)
+            self.assertEqual(lib.rows("Prepared"),[{"prompt":"shared","prepared_split":"train"}])
+            self.assertFalse(lib.exists("A"))
+            lib.publish("A",[{"prompt":"replacement"}])
+            self.assertEqual(lib.rows("A"),[{"prompt":"replacement"}])
+
+    def test_delete_legacy_does_not_resurrect(self):
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/"Old.jsonl"
+            path.write_text('{"prompt":"old"}\n',encoding="utf-8")
+            lib=PromptLibrary(root)
+            self.assertTrue(lib.exists("Old"))
+            lib.delete("Old")
+            self.assertTrue(path.exists())
+            self.assertFalse(PromptLibrary(root).exists("Old"))
+            lib.publish("Old",[{"prompt":"new"}])
+            self.assertEqual(lib.rows("Old"),[{"prompt":"new"}])
+
+    def test_delete_invalid_name(self):
+        with tempfile.TemporaryDirectory() as root:
+            lib=PromptLibrary(root)
+            with self.assertRaises(ValueError): lib.delete("../outside")
+            with self.assertRaises(ValueError): lib.delete("Missing")

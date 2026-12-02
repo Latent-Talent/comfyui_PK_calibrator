@@ -56,8 +56,8 @@ def validate_config(data):
     if not isinstance(data, dict):
         raise ValueError("Invalid request.")
     name = data.get("name", "").strip()
-    path = set_path(name)
-    if path.exists() or path.is_symlink() or library().exists(name):
+    set_path(name)  # Validate the name, but SQLite owns name availability.
+    if library().exists(name):
         raise ValueError("A set with this name already exists. Use Process to reuse the existing prompts, or choose a new set name.")
     host = data.get("host", "civitai.red")
     model = data.get("base_model", "Krea 2").strip()

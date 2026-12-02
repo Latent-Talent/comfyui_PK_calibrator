@@ -29,6 +29,10 @@ CREATE INDEX IF NOT EXISTS membership_rating ON memberships(rating);
 CREATE TABLE IF NOT EXISTS legacy_errors(
     name TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime INTEGER NOT NULL, error TEXT NOT NULL
 );
+-- Suppress re-import of retained legacy files after explicit deletion.
+CREATE TABLE IF NOT EXISTS deleted_legacy(
+    name TEXT PRIMARY KEY
+);
 """
 
 def validate_name(name):
@@ -93,9 +97,10 @@ class PromptLibrary:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             existing={r[0] for r in db.execute("SELECT name FROM datasets")}
+            ignored={r[0] for r in db.execute("SELECT name FROM deleted_legacy")}
             errors={r["name"]:(r["size"],r["mtime"]) for r in db.execute("SELECT * FROM legacy_errors")}
             for path in sorted(self.root.glob("*.jsonl")):
-                if path.is_symlink() or not path.is_file() or path.stem in existing: continue
+                if path.is_symlink() or not path.is_file() or path.stem in existing or path.stem in ignored: continue
                 try:
                     validate_name(path.stem)
                     st=path.stat()
@@ -136,6 +141,32 @@ class PromptLibrary:
         with self.connect() as db:
             return [dict(r) for r in db.execute("""SELECT d.name,count(m.ordinal) AS count
                 FROM datasets d JOIN memberships m ON d.id=m.dataset_id GROUP BY d.id ORDER BY d.name""")]
+
+    def delete(self,name):
+        """Remove one set and its unreferenced prompt texts in one transaction.
+
+        Retain legacy files and generated exports as backups/in-flight snapshots.
+        A tombstone prevents old legacy files from resurrecting the deleted set.
+        """
+        validate_name(name)
+        self.migrate()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            ds=db.execute("SELECT id FROM datasets WHERE name=?",(name,)).fetchone()
+            if ds is None:
+                raise ValueError("Saved prompt set does not exist: "+name)
+            dsid=ds[0]
+            # Restrict garbage collection to the prompt IDs in this set.
+            db.execute("CREATE TEMP TABLE deleting_prompts(id INTEGER PRIMARY KEY)")
+            db.execute("INSERT INTO deleting_prompts SELECT DISTINCT prompt_id FROM memberships WHERE dataset_id=?",(dsid,))
+            removed=db.execute("DELETE FROM memberships WHERE dataset_id=?",(dsid,)).rowcount
+            orphaned=db.execute("""DELETE FROM prompts WHERE id IN (SELECT id FROM deleting_prompts)
+                AND NOT EXISTS (SELECT 1 FROM memberships WHERE prompt_id=prompts.id)""").rowcount
+            db.execute("DELETE FROM datasets WHERE id=?",(dsid,))
+            db.execute("INSERT OR IGNORE INTO deleted_legacy(name) VALUES(?)",(name,))
+            db.execute("DELETE FROM legacy_errors WHERE name=?",(name,))
+            return {"name":name,"memberships_removed":removed,"unique_prompts_removed":orphaned,
+                    "unique_prompts_retained":db.execute("SELECT count(*) FROM deleting_prompts WHERE id IN (SELECT id FROM prompts)").fetchone()[0]}
 
     def describe(self,name):
         validate_name(name)
