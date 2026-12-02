@@ -3,6 +3,11 @@ import { api } from "../../scripts/api.js";
 
 const root = "/pk_calibrator";
 let dialog = null;
+// In-memory only: survives modal reopen, not page reload or tab close.
+const session = {
+    name: "Krea2 popular", host: "civitai.red", model: "Krea 2",
+    count: "2000", sort: "Most Reactions", period: "AllTime", ratings: 1, key: "",
+};
 
 async function request(path, data) {
     const response = await api.fetchApi(root + path, data === undefined ? {} : {
@@ -57,14 +62,14 @@ function openCollector() {
     const close = el("button", "Close", header); close.onclick = () => d.close();
     el("p", "Collect unique public generation prompts from Civitai. No images are downloaded.", d);
     const grid = el("div", "", d); grid.className = "pk-grid";
-    const name = field(grid, "Set name", "input", "Krea2 popular");
+    const name = field(grid, "Set name", "input", session.name);
     name.maxLength = 80;
-    const host = field(grid, "Source", "select", "civitai.red", ["civitai.red", "civitai.com"]);
-    const model = field(grid, "Base model", "input", "Krea 2");
-    const count = field(grid, "Unique prompt target", "input", "2000");
+    const host = field(grid, "Source", "select", session.host, ["civitai.red", "civitai.com"]);
+    const model = field(grid, "Base model", "input", session.model);
+    const count = field(grid, "Unique prompt target", "input", session.count);
     count.type = "number"; count.min = 1; count.max = 10000; count.step = 1;
-    const sort = field(grid, "Sort", "select", "Most Reactions", ["Most Reactions", "Most Collected", "Most Comments", "Newest", "Random"]);
-    const period = field(grid, "Period", "select", "AllTime", ["AllTime", "Year", "Month", "Week", "Day"]);
+    const sort = field(grid, "Sort", "select", session.sort, ["Most Reactions", "Most Collected", "Most Comments", "Newest", "Random"]);
+    const period = field(grid, "Period", "select", session.period, ["AllTime", "Year", "Month", "Week", "Day"]);
     const ratingGroup = el("fieldset", "", d);
     ratingGroup.style.cssText = "margin:12px 0;border:1px solid var(--border-color,#666);border-radius:5px;padding:10px";
     el("legend", "Content ratings", ratingGroup);
@@ -75,13 +80,15 @@ function openCollector() {
         wrap.style.cssText = "display:flex;flex-direction:row;align-items:center;gap:4px";
         const input = el("input", "", wrap);
         input.type = "checkbox";
-        input.checked = bit === 1;
+        input.checked = Boolean(session.ratings & bit);
         input.value = String(bit);
         el("span", label, wrap);
         return input;
     });
-    const key = field(d, "Civitai API key (or server environment variable)", "input", "");
+    const key = field(d, "Civitai API key (or server environment variable)", "input", session.key);
     key.type = "password"; key.autocomplete = "off"; key.placeholder = "Not stored in workflows";
+    const clearKey = el("button", "Clear session API key", d);
+    clearKey.onclick = () => { key.value = ""; session.key = ""; };
     el("p", "Only ratings permitted by Civitai and your account are returned. Use a trusted connection or HTTPS when accessing ComfyUI remotely.", d);
     const actions = el("div", "", d); actions.className = "pk-actions";
     const start = el("button", "Collect and save", actions);
@@ -97,11 +104,23 @@ function openCollector() {
 
     let closed = false, busy = false, polling = false, lastCompleted;
     const inputs = [name, host, model, count, sort, period, ...ratings, key];
+    const readRatings = () => ratings.reduce((mask, input) => input.checked ? mask | Number(input.value) : mask, 0);
+    function remember() {
+        Object.assign(session, {
+            name: name.value, host: host.value, model: model.value, count: count.value,
+            sort: sort.value, period: period.value, ratings: readRatings(), key: key.value,
+        });
+    }
+    for (const input of inputs) {
+        input.addEventListener("input", remember);
+        input.addEventListener("change", remember);
+    }
     function render(state) {
         const running = state.status === "running";
         start.disabled = running || busy;
         stop.disabled = !running || busy;
         inputs.forEach(input => input.disabled = running || busy);
+        clearKey.disabled = running || busy;
         progress.max = Math.max(1, state.target || 0);
         progress.value = state.collected || 0;
         status.textContent = state.status === "idle" ? "Ready" :
@@ -138,7 +157,8 @@ function openCollector() {
     }
     start.onclick = async () => {
         if (busy) return;
-        const ratingMask = ratings.reduce((mask, input) => input.checked ? mask | Number(input.value) : mask, 0);
+        remember();
+        const ratingMask = session.ratings;
         if (!ratingMask) { status.textContent = "Select at least one content rating."; return; }
         busy = true; start.disabled = true; stop.disabled = true;
         try {
@@ -146,7 +166,6 @@ function openCollector() {
                 name: name.value, host: host.value, base_model: model.value,
                 count: Number(count.value), sort: sort.value, period: period.value, ratings: ratingMask, api_key: key.value,
             });
-            key.value = "";
             busy = false;
             render(state);
         } catch (error) {
@@ -167,6 +186,7 @@ function openCollector() {
     d.addEventListener("close", () => {
         closed = true;
         clearInterval(timer);
+        remember();
         key.value = "";
         d.remove();
         if (dialog === d) dialog = null;
