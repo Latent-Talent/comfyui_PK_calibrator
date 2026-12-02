@@ -1,6 +1,6 @@
 """Load bounded, named local datasets or browser-supplied text."""
 import json
-from ..prompt_collector import resolve_set, set_path, publish, library
+from ..prompt_collector import set_path, publish, library
 from .pipeline import LIMIT
 
 MAX_BYTES = 64 * 1024 * 1024
@@ -8,14 +8,16 @@ MAX_BYTES = 64 * 1024 * 1024
 
 def parse_text(text, fmt, source):
     rows = []
-    for line in text.splitlines():
+    # JSONL delimiters are LF (or CRLF), not Unicode line separators inside strings.
+    lines = text.split("\n") if fmt == "jsonl" else text.splitlines()
+    for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
         if fmt == "jsonl":
             try:
                 row = json.loads(line)
             except ValueError:
-                raise ValueError("Invalid JSONL in " + source) from None
+                raise ValueError(f"Invalid JSONL in {source}, line {number}.") from None
             if isinstance(row, str):
                 row = {"prompt": row}
             if not isinstance(row, dict):
@@ -49,14 +51,18 @@ def load(data):
         raise ValueError("Invalid import.")
     total = len(imported.encode("utf-8"))
     rows = []
+    lib = library()
     for name in dict.fromkeys(names):
-        path = resolve_set(name)
-        total += path.stat().st_size
-        if total > MAX_BYTES:
-            raise ValueError("Input exceeds 64 MiB.")
-        rows.extend(parse_text(path.read_text(encoding="utf-8"), "jsonl", name))
-        if len(rows) > LIMIT:
-            raise ValueError("Maximum input is 50,000 prompts.")
+        # SQLite is the source of truth. Do not export/reparse JSONL to process it.
+        for row in lib.rows(name):
+            row.setdefault("source", name)
+            row["input_set"] = name
+            total += len(json.dumps(row, ensure_ascii=False, allow_nan=False).encode("utf-8")) + 1
+            if total > MAX_BYTES:
+                raise ValueError("Input exceeds 64 MiB.")
+            rows.append(row)
+            if len(rows) > LIMIT:
+                raise ValueError("Maximum input is 50,000 prompts.")
     if imported:
         if total > MAX_BYTES:
             raise ValueError("Input exceeds 64 MiB.")
@@ -70,8 +76,8 @@ def save(name, rows, report, sources):
     if not rows:
         raise ValueError("No prompts remain after processing.")
     path = set_path(name)
-    if path.exists() or path.is_symlink():
-        raise ValueError("Output set already exists.")
+    if path.exists() or path.is_symlink() or library().exists(name):
+        raise ValueError("Output set already exists. Choose a new name; the original set is unchanged.")
     # Store provenance per row, and a separate report next to the set.
     publish(name, rows, kind="processed", metadata=dict(report, input_sets=sources))
     report_path = path.with_suffix(".report.json")

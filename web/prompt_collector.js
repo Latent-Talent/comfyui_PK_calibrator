@@ -225,7 +225,7 @@ function openCollector() {
         civPanel.hidden = provider.value !== "Civitai";
         hfPanel.hidden = provider.value !== "Hugging Face";
     }
-    provider.onchange = () => { showProvider(); remember(); };
+    provider.onchange = () => { showProvider(); remember(); actionStatus.textContent = ""; render(lastState); };
     hfDataset.onchange = () => {
         if (sourceLabels[hfDataset.value]) hfName.value = sourceLabels[hfDataset.value].label;
         hfFields.hfOffset.value = "0";
@@ -237,6 +237,8 @@ function openCollector() {
     const stop = el("button", "Cancel collection", actions); stop.disabled = true;
     const progress = el("progress", "", collectPanel); progress.max = 1; progress.value = 0;
     const status = el("p", "Checking collector…", collectPanel); status.setAttribute("role", "status");
+    const actionStatus = el("p", "", collectPanel); actionStatus.setAttribute("role", "alert");
+    actionStatus.style.cssText = "color:var(--error-text,#f08080);white-space:pre-wrap";
     el("hr", "", collectPanel);
     const setsHeader = el("div", "", collectPanel); setsHeader.className = "pk-head";
     el("h3", "Saved prompt sets", setsHeader);
@@ -246,6 +248,7 @@ function openCollector() {
     el("p", "Choose a saved set in the calibration node’s prompt_set dropdown. Refresh that dropdown after collecting.", collectPanel);
 
     let closed = false, busy = false, polling = false, lastCompleted;
+    let lastState = {status:"idle"}, actionVersion = 0;
     const inputs = [provider, name, host, model, count, sort, period, ...ratings, key, hfName, hfDataset, ...Object.values(hfFields)];
     const readRatings = () => ratings.reduce((mask, input) => input.checked ? mask | Number(input.value) : mask, 0);
     function remember() {
@@ -261,6 +264,7 @@ function openCollector() {
         input.addEventListener("change", remember);
     }
     function render(state) {
+        lastState = state;
         const running = state.status === "running";
         collectionRunning = running;
         start.disabled = running || busy || credentialBusy;
@@ -268,10 +272,13 @@ function openCollector() {
         inputs.forEach(input => input.disabled = running || busy);
         lockCredential();
         next.disabled = running || busy || nextOffset === null || hfDataset.value !== lastImportDataset || Number(hfFields.hfSeed.value) !== lastImportSeed;
-        progress.max = Math.max(1, state.target || 0);
-        progress.value = state.collected || 0;
-        status.textContent = state.status === "idle" ? "Ready" :
-            (state.name || "") + " — " + state.status + ": " + (state.collected || 0) +
+        const selectedProvider = provider.value === "Hugging Face" ? "huggingface" : "civitai";
+        const relevant = running || state.provider === selectedProvider;
+        progress.max = relevant ? Math.max(1, state.target || 0) : 1;
+        progress.value = relevant ? state.collected || 0 : 0;
+        const providerLabel = state.provider === "huggingface" ? "Hugging Face" : "Civitai";
+        status.textContent = state.status === "idle" || !relevant ? "Ready — " + provider.value :
+            providerLabel + " · " + (state.name || "") + " — " + state.status + ": " + (state.collected || 0) +
             "/" + (state.target || 0) + " unique prompts; " + (state.scanned || 0) +
             (state.provider === "huggingface" ? " rows scanned; next offset " + (state.next_offset || 0) + ". " : " images scanned. ") + (state.message || "");
     }
@@ -296,9 +303,10 @@ function openCollector() {
     async function poll() {
         if (closed || polling || busy) return;
         polling = true;
+        const version = actionVersion;
         try {
             const state = await request("/collector/status");
-            if (closed || busy) return;
+            if (closed || busy || version !== actionVersion) return;
             render(state);
             if (state.status === "complete" && state.provider === "huggingface") {
                 nextOffset = state.next_offset;
@@ -311,18 +319,20 @@ function openCollector() {
                 await loadSets();
             }
         } catch (error) {
-            if (!closed) status.textContent = error.message;
+            if (!closed && !busy && version === actionVersion) status.textContent = "Status unavailable: " + error.message;
         } finally { polling = false; }
     }
     start.onclick = async () => {
         if (busy || credentialBusy || collectionRunning) return;
         remember();
+        actionVersion++;
+        actionStatus.textContent = "";
         if (provider.value === "Hugging Face") {
             await hfSources;
             if (busy) return;
-            if (!hfDataset.value) { status.textContent = "No Hugging Face datasets available."; return; }
+            if (!hfDataset.value) { actionStatus.textContent = "No Hugging Face datasets available."; return; }
             if (!Object.values(hfFields).every(input => input.value !== "" && input.checkValidity())) {
-                status.textContent = "Check the Hugging Face numeric settings."; return;
+                actionStatus.textContent = "Check the Hugging Face numeric settings."; return;
             }
             busy = true; start.disabled = true; stop.disabled = true;
             try {
@@ -335,11 +345,12 @@ function openCollector() {
                 lastImportSeed = Number(hfFields.hfSeed.value);
                 nextOffset = null;
                 busy = false; render(state);
-            } catch (error) { busy = false; start.disabled = false; status.textContent = error.message; }
+            } catch (error) { busy = false; start.disabled = false; actionStatus.textContent = "Hugging Face import not started: " + error.message; }
             return;
         }
         const ratingMask = session.ratings;
-        if (!ratingMask) { status.textContent = "Select at least one content rating."; return; }
+        if (!ratingMask) { actionStatus.textContent = "Select at least one content rating."; return; }
+        if (!count.value || !count.checkValidity()) { actionStatus.textContent = "Enter a prompt target between 1 and 10,000."; return; }
         busy = true; start.disabled = true; stop.disabled = true;
         try {
             const state = await request("/collector/start", {
@@ -352,16 +363,18 @@ function openCollector() {
             loadCredential();
         } catch (error) {
             busy = false; start.disabled = false;
-            status.textContent = error.message;
+            actionStatus.textContent = "Civitai collection not started: " + error.message;
         }
     };
     stop.onclick = async () => {
+        actionVersion++;
+        actionStatus.textContent = "";
         busy = true; stop.disabled = true;
         try {
             const state = await request("/collector/cancel", {});
             busy = false; render(state);
         } catch (error) {
-            busy = false; stop.disabled = false; status.textContent = error.message;
+            busy = false; stop.disabled = false; actionStatus.textContent = "Cancellation failed: " + error.message;
         }
     };
     refresh.onclick = loadSets;

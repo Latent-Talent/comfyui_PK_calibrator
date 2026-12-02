@@ -58,7 +58,7 @@ def validate_config(data):
     name = data.get("name", "").strip()
     path = set_path(name)
     if path.exists() or path.is_symlink() or library().exists(name):
-        raise ValueError("A set with this name already exists.")
+        raise ValueError("A set with this name already exists. Use Process to reuse the existing prompts, or choose a new set name.")
     host = data.get("host", "civitai.red")
     model = data.get("base_model", "Krea 2").strip()
     sort = data.get("sort", "Most Reactions")

@@ -33,6 +33,8 @@ async def handle(request, commit):
             return web.json_response(report)
         except (ValueError, TypeError, UnicodeError) as exc:
             return web.json_response({"error": str(exc)}, status=400)
+        except FileExistsError:
+            return web.json_response({"error": "Output set already exists. Choose a new name."}, status=409)
         except OSError:
             return web.json_response({"error": "Could not read or save dataset."}, status=400)
 

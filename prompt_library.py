@@ -171,7 +171,9 @@ class PromptLibrary:
         fd,tmp=tempfile.mkstemp(prefix=".export_",dir=root)
         try:
             with os.fdopen(fd,"w",encoding="utf-8") as stream:
-                for row in rows: stream.write(dump(row)+"\n")
+                # ASCII-safe JSONL also protects consumers that use Unicode splitlines().
+                for row in rows:
+                    stream.write(json.dumps(row,ensure_ascii=True,separators=(",",":"),allow_nan=False)+"\n")
             os.replace(tmp,dest)
         finally:
             Path(tmp).unlink(missing_ok=True)

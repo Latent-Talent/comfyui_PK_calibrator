@@ -66,3 +66,5 @@ Dataset Manager now has a keyboard-accessible Collect / Process / Prepare tab ba
 Hover over settings in Collect, Process and Prepare for context-specific help, including defaults, sampling behavior, limits and how prepared datasets affect calibration. The calibration node also provides native ComfyUI input tooltips. No dataset or workflow values are changed by the help text.
 
 The sidebar icon uses ComfyUI's `onToggle` callback to open the existing Dataset Manager modal without activating a sidebar. Older frontends use a best-effort fallback through their sidebar toggle command.
+
+Processing reads saved datasets directly from SQLite. JSONL imports use actual LF/CRLF record boundaries and report invalid line numbers; calibration exports escape Unicode separators. Collection status distinguishes providers and preserves rejected-start errors until another attempt or provider change. Existing datasets do not need to be collected again.
