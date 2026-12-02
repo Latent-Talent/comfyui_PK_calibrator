@@ -137,6 +137,14 @@ class PromptLibrary:
             return [dict(r) for r in db.execute("""SELECT d.name,count(m.ordinal) AS count
                 FROM datasets d JOIN memberships m ON d.id=m.dataset_id GROUP BY d.id ORDER BY d.name""")]
 
+    def describe(self,name):
+        validate_name(name)
+        self.migrate()
+        with self.connect() as db:
+            row=db.execute("SELECT kind,metadata FROM datasets WHERE name=?",(name,)).fetchone()
+            if row is None: raise ValueError("Saved prompt set does not exist: "+name)
+            return dict(kind=row["kind"],metadata=json.loads(row["metadata"]))
+
     def stats(self):
         self.migrate()
         with self.connect() as db:

@@ -1,6 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { createProcessPanel } from "./prompt_processor.js";
+import { createPreparePanel } from "./prompt_prepare.js";
 import { addCalibrationPresets } from "./calibration_presets.js";
 
 const root = "/pk_calibrator";
@@ -9,7 +10,7 @@ let dialog = null;
 const session = {
     name: "Krea2 popular", host: "civitai.red", model: "Krea 2",
     count: "2000", sort: "Most Reactions", period: "AllTime", ratings: 1, key: "",
-    provider: "Civitai", hfName: "PartiPrompts", hfDataset: "parti", hfCount: "2000",
+    activeTab: "collect", provider: "Civitai", hfName: "PartiPrompts", hfDataset: "parti", hfCount: "2000",
     hfSeed: "42", hfOffset: "0", hfMin: "10", hfMax: "1200",
 };
 
@@ -60,29 +61,56 @@ function openCollector() {
       .pk-prompt-collector progress{width:100%;height:16px}
       .pk-prompt-collector ul{max-height:155px;overflow:auto;margin:8px 0;padding-left:22px}
       .pk-prompt-collector hr{border:0;border-top:1px solid var(--border-color,#666);margin:18px 0}
+      .pk-prompt-collector .pk-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border-color,#666);margin:12px 0 16px;position:sticky;top:-22px;background:var(--comfy-menu-bg,#242424);z-index:2;padding-top:5px}
+      .pk-prompt-collector .pk-tabs button{border:1px solid transparent;border-radius:6px 6px 0 0;background:transparent;padding:10px 18px;margin-bottom:-1px;opacity:.72}
+      .pk-prompt-collector .pk-tabs button[aria-selected=true]{background:var(--comfy-input-bg,#343434);border-color:var(--border-color,#666);border-bottom:2px solid var(--input-text,#eee);opacity:1;font-weight:600}
+      .pk-prompt-collector .pk-tabs button:hover{opacity:1}
+      .pk-prompt-collector [hidden]{display:none!important}
     `;
     const header = el("div", "", d); header.className = "pk-head";
     el("h2", "Plato Keys — Dataset Manager", header);
     const close = el("button", "Close", header); close.onclick = () => d.close();
-    const tabs = el("div", "", d); tabs.style.cssText = "display:flex;gap:8px;margin:12px 0";
-    const collectTab = el("button", "Collect", tabs);
-    const processTab = el("button", "Process", tabs);
-    const collectPanel = el("section", "", d);
-    const processPanel = el("section", "", d);
-    processPanel.hidden = true;
-    const processor = createProcessPanel(processPanel, {el, field, request});
-    function tab(which) {
-        collectPanel.hidden = which !== "collect";
-        processPanel.hidden = which !== "process";
-        collectTab.setAttribute("aria-pressed", String(which === "collect"));
-        processTab.setAttribute("aria-pressed", String(which === "process"));
-        collectTab.style.fontWeight = which === "collect" ? "bold" : "normal";
-        processTab.style.fontWeight = which === "process" ? "bold" : "normal";
-        if (which === "process") processor.refresh();
+    const tabs = el("div", "", d); tabs.className = "pk-tabs";
+    tabs.setAttribute("role","tablist"); tabs.setAttribute("aria-label","Dataset Manager");
+    const buttons={}, panels={}, tabNames=["collect","process","prepare"];
+    for(const name of tabNames){
+        const button=buttons[name]=el("button",name[0].toUpperCase()+name.slice(1),tabs);
+        button.type="button";button.id="pk-tab-"+name;button.setAttribute("role","tab");
+        button.setAttribute("aria-controls","pk-panel-"+name);
     }
-    collectTab.onclick = () => tab("collect");
-    processTab.onclick = () => tab("process");
-    tab("collect");
+    for(const name of tabNames){
+        const panel=panels[name]=el("section","",d);
+        panel.id="pk-panel-"+name;panel.setAttribute("role","tabpanel");
+        panel.setAttribute("aria-labelledby","pk-tab-"+name);panel.hidden=true;
+    }
+    const collectPanel=panels.collect, processPanel=panels.process;
+    const processor=createProcessPanel(processPanel,{el,field,request});
+    const preparer=createPreparePanel(panels.prepare,{el,field,request});
+    function tab(which,focus=false){
+        session.activeTab=which;
+        for(const name of tabNames){
+            const active=name===which;
+            panels[name].hidden=!active;
+            buttons[name].setAttribute("aria-selected",String(active));
+            buttons[name].tabIndex=active?0:-1;
+        }
+        if(focus)buttons[which].focus();
+        if(which==="process")processor.refresh();
+        if(which==="prepare")preparer.refresh();
+    }
+    for(const name of tabNames){
+        buttons[name].onclick=()=>tab(name);
+        buttons[name].onkeydown=event=>{
+            const i=tabNames.indexOf(name);
+            let next;
+            if(event.key==="ArrowRight")next=tabNames[(i+1)%tabNames.length];
+            if(event.key==="ArrowLeft")next=tabNames[(i+tabNames.length-1)%tabNames.length];
+            if(event.key==="Home")next=tabNames[0];
+            if(event.key==="End")next=tabNames[tabNames.length-1];
+            if(next){event.preventDefault();tab(next,true);}
+        };
+    }
+    tab(tabNames.includes(session.activeTab)?session.activeTab:"collect");
     const provider = field(collectPanel, "Collection source", "select", session.provider, ["Civitai", "Hugging Face"]);
     const civPanel = el("section", "", collectPanel);
     el("p", "Collect unique public generation prompts from Civitai. No images are downloaded.", civPanel);
@@ -253,6 +281,7 @@ function openCollector() {
             if (!data.sets.length) el("li", "No saved sets yet.", list);
             for (const set of data.sets) el("li", set.name + " — " + set.count + " prompts", list);
             processor.updateSets(data.sets);
+            preparer.updateSets(data.sets);
         } catch (error) {
             if (!closed) { list.replaceChildren(); el("li", error.message, list); }
         }

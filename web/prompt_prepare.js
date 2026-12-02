@@ -1,0 +1,114 @@
+// Application-wide preparation settings persist in the open browser session.
+const session={weights:{},name:"",preset:"Balanced lengths",total:"2000",validation:"150",
+               seed:"42",min_words:"1",max_words:"0",ratings:31,include_unknown:true,balance:true,popular:false};
+
+export function createPreparePanel(panel,{el,field,request}){
+    el("p","Build an immutable calibration snapshot from your collected or processed sets.",panel);
+    const head=el("div","",panel);head.className="pk-head";
+    el("h3","Source composition",head);
+    const refreshButton=el("button","Refresh",head);
+    const list=el("div","",panel);list.style.cssText="display:grid;gap:6px;max-height:220px;overflow:auto";
+    el("p","Weights are relative. Duplicate prompts shared by sources are selected only once.",panel);
+    const name=field(panel,"Prepared dataset name","input",session.name);name.maxLength=80;
+    const preset=field(panel,"Preparation preset","select",session.preset,["Balanced lengths","Random sample","Popular + balanced","Custom"]);
+    const grid=el("div","",panel);grid.className="pk-grid";
+    const numbers={};
+    for(const [key,label,min,max] of [
+        ["total","Total prompts",20,50000],["validation","Validation prompts (up to 10%)",1,5000],
+        ["seed","Seed",0,2147483647],["min_words","Minimum words",0,50000],["max_words","Maximum words (0 = unlimited)",0,50000]]){
+        const input=field(grid,label,"input",session[key]);input.type="number";
+        input.min=min;input.max=max;input.step=1;numbers[key]=input;
+    }
+    const toggles={};
+    function checkbox(parent,label,checked){
+        const wrap=el("label","",parent);wrap.style.cssText="flex-direction:row;align-items:center";
+        const input=el("input","",wrap);input.type="checkbox";input.checked=checked;el("span",label,wrap);return input;
+    }
+    for(const [key,label] of [["balance","Balance word-length buckets"],["popular","Prefer popular prompts"],["include_unknown","Include unrated prompts"]])
+        toggles[key]=checkbox(grid,label,session[key]);
+    const ratingBox=el("fieldset","",panel);el("legend","Content ratings",ratingBox);
+    const ratingRow=el("div","",ratingBox);ratingRow.style.cssText="display:flex;flex-wrap:wrap;gap:12px";
+    const ratings=[["PG",1],["PG-13",2],["R",4],["X",8],["XXX",16]].map(([label,bit])=>[checkbox(ratingRow,label,Boolean(session.ratings&bit)),bit]);
+    const composition=el("p","",panel);
+    const actions=el("div","",panel);actions.className="pk-actions";
+    const preview=el("button","Preview coverage",actions),save=el("button","Prepare dataset",actions);
+    const status=el("p","",panel);status.setAttribute("role","status");
+    const report=el("pre","",panel);report.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto";
+    let items=[],busy=false;
+    function remember(){
+        session.name=name.value;session.preset=preset.value;
+        for(const [k,input] of Object.entries(numbers))session[k]=input.value;
+        for(const [k,input] of Object.entries(toggles))session[k]=input.checked;
+        session.ratings=ratings.reduce((mask,[input,bit])=>input.checked?mask|bit:mask,0);
+    }
+    function showComposition(){
+        const weights=Object.entries(session.weights),sum=weights.reduce((a,[,v])=>a+v,0);
+        composition.textContent=sum?weights.map(([k,v])=>k+": "+(100*v/sum).toFixed(1)+"%").join(" · "):"Select source sets.";
+    }
+    function updateSets(data){
+        items=data;list.replaceChildren();
+        const valid=new Set(items.map(x=>x.name));
+        for(const k of Object.keys(session.weights))if(!valid.has(k))delete session.weights[k];
+        if(!items.length)el("p","Collect or process a set first.",list);
+        for(const item of items){
+            const row=el("div","",list);row.style.cssText="display:flex;align-items:center;gap:8px";
+            const checked=Object.prototype.hasOwnProperty.call(session.weights,item.name);
+            const cb=checkbox(row,item.name+" — "+item.count.toLocaleString()+" prompts",checked);
+            const weight=el("input","",row);weight.type="number";weight.min=1;weight.max=100;weight.step=1;
+            weight.value=checked?String(session.weights[item.name]):"1";weight.style.width="76px";
+            weight.setAttribute("aria-label","Weight for "+item.name);weight.disabled=busy||!checked;cb.disabled=busy;
+            cb.onchange=()=>{if(cb.checked)session.weights[item.name]=Number(weight.value)||1;else delete session.weights[item.name];weight.disabled=!cb.checked;showComposition();};
+            weight.onchange=()=>{const v=Math.max(1,Math.min(100,Math.round(Number(weight.value)||1)));weight.value=String(v);if(cb.checked)session.weights[item.name]=v;showComposition();};
+        }
+        showComposition();
+    }
+    async function refresh(){try{const data=await request("/sets");updateSets(data.sets);}catch(error){status.textContent=error.message;}}
+    refreshButton.onclick=refresh;
+    const controls=[name,preset,...Object.values(numbers),...Object.values(toggles),...ratings.map(([input])=>input)];
+    for(const input of controls)input.addEventListener("input",remember);
+    for(const k of ["balance","popular"])toggles[k].addEventListener("change",()=>{preset.value="Custom";remember();});
+    preset.onchange=()=>{
+        if(preset.value!=="Custom"){
+            toggles.balance.checked=preset.value!=="Random sample";
+            toggles.popular.checked=preset.value==="Popular + balanced";
+        }
+        remember();
+    };
+    function render(r){
+        const lines=["Candidate memberships: "+r.candidate_memberships.toLocaleString(),
+            "Eligible unique prompts: "+r.eligible_unique.toLocaleString(),
+            "Selected: "+r.count.toLocaleString()+" | Train: "+r.train+" | Validation: "+r.validation,
+            "Source quotas (selected / requested):",
+            ...Object.entries(r.requested).map(([k,v])=>"  "+k+": "+r.selected[k]+"/"+v+" (eligible "+r.eligible_by_set[k]+")"),
+            "", "Vocabulary: "+r.after.vocabulary+" / "+r.before.vocabulary+" ("+r.vocabulary_retention+"%)",
+            "Mean words: "+r.after.mean_words,
+            "Length distribution: "+Object.entries(r.after.length_bins).map(([k,v])=>k+": "+v).join(" | "),
+            "Source types: "+JSON.stringify(r.after.sources),"Ratings: "+JSON.stringify(r.after.ratings),
+            r.shortfall?"Shortfall: "+r.shortfall+" — adjust source weights or total before saving.":"",
+            "", "Lexical coverage only; semantic vectors and activation caching are not yet available."];
+        report.textContent=lines.join("\n");
+    }
+    async function run(commit){
+        if(busy)return;
+        remember();
+        if(!Object.keys(session.weights).length){status.textContent="Select at least one source set.";return;}
+        if(commit&&!name.value.trim()){status.textContent="Enter a prepared dataset name.";return;}
+        if(!Object.values(numbers).every(i=>i.value!==""&&i.checkValidity())){status.textContent="Check numeric settings.";return;}
+        if(Number(numbers.validation.value)>Math.floor(Number(numbers.total.value)/10)){status.textContent="Validation count must be no more than 10% of total.";return;}
+        const data={name:name.value.trim(),sources:Object.entries(session.weights).map(([name,weight])=>({name,weight})),
+            ...Object.fromEntries(Object.entries(numbers).map(([k,v])=>[k,Number(v.value)])),
+            ...Object.fromEntries(Object.entries(toggles).map(([k,v])=>[k,v.checked])),ratings:session.ratings};
+        busy=true;preview.disabled=save.disabled=refreshButton.disabled=true;
+        controls.forEach(i=>i.disabled=true);list.querySelectorAll("input").forEach(i=>i.disabled=true);
+        status.textContent="Preparing local dataset…";
+        try{
+            const r=await request(commit?"/prepare/save":"/prepare/preview",data);
+            render(r);
+            status.textContent=commit?"Saved "+r.saved+". Refresh prompt_set on the calibrator to select it.":r.ready?"Preview ready. No dataset saved.":"Requested composition cannot be satisfied.";
+            if(commit)await refresh();
+        }catch(error){status.textContent=error.message;}
+        finally{busy=false;preview.disabled=save.disabled=refreshButton.disabled=false;controls.forEach(i=>i.disabled=false);updateSets(items);}
+    }
+    preview.onclick=()=>run(false);save.onclick=()=>run(true);
+    return {refresh,updateSets};
+}

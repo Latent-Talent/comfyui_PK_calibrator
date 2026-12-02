@@ -4,7 +4,7 @@ from .runner import choices, clip_types, run, upstream
 import sys
 import json
 from .prompt_collector import NONE, set_names, resolve_set, library
-from . import collector_routes, processing_routes  # register HTTP routes
+from . import collector_routes, processing_routes, prepare_routes  # register HTTP routes
 
 WEB_DIRECTORY = "./web"
 
@@ -74,6 +74,11 @@ class Calibrate(io.ComfyNode):
             if kwargs.get("custom_prompts", "").strip() or kwargs.get("prompts_file", "").strip():
                 raise ValueError("Select a saved prompt set OR provide inline/file prompts, not both.")
             kwargs["prompts_file"] = str(resolve_set(prompt_set))
+            info = library().describe(prompt_set)
+            if info["kind"] == "prepared":
+                meta = info["metadata"]
+                kwargs.update(quality="custom", num_prompts=meta["count"], val_prompts=meta["validation"],
+                              append_hf_prompts=False, prepared=True)
         paths, log, report=run(**kwargs)
         method=kwargs.get("method","ridge")
         chosen=paths["ridge" if method=="all" else method]

@@ -1,0 +1,42 @@
+"""Application-wide deterministic dataset preparation."""
+import asyncio
+from aiohttp import web
+from server import PromptServer
+from .prompt_collector import library
+from .processing.prepare import prepare, PRESETS
+
+routes=PromptServer.instance.routes
+lock=asyncio.Lock()
+
+def work(data,save):
+    lib=library()
+    rows,report=prepare(lib,data)
+    if save:
+        if not report["ready"]:
+            raise ValueError("Requested composition cannot be satisfied. Preview and adjust counts or weights.")
+        name=data.get("name")
+        lib.publish(name,rows,kind="prepared",metadata=report)
+        report["saved"]=name
+    return report
+
+async def handle(request,save):
+    if lock.locked():
+        return web.json_response({"error":"Another preparation request is running."},status=409)
+    async with lock:
+        try:
+            data=await request.json()
+            return web.json_response(await asyncio.to_thread(work,data,save))
+        except (ValueError,TypeError,OSError) as exc:
+            return web.json_response({"error":str(exc)},status=400)
+
+@routes.get("/pk_calibrator/prepare/presets")
+async def presets(request):
+    return web.json_response(PRESETS)
+
+@routes.post("/pk_calibrator/prepare/preview")
+async def preview(request):
+    return await handle(request,False)
+
+@routes.post("/pk_calibrator/prepare/save")
+async def save(request):
+    return await handle(request,True)
