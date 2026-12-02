@@ -4,7 +4,7 @@ from .runner import choices, clip_types, run, upstream
 import sys
 import json
 from .prompt_collector import NONE, set_names, resolve_set
-from . import collector_routes  # register HTTP routes
+from . import collector_routes, processing_routes  # register HTTP routes
 
 WEB_DIRECTORY = "./web"
 
@@ -26,13 +26,13 @@ class Calibrate(io.ComfyNode):
                 io.Combo.Input("source", options=names, default=source),
                 io.Combo.Input("target", options=names, default=target),
                 io.Combo.Input("preset", options=["krea2","moss_image"], default="krea2"),
-                io.Combo.Input("source_clip_type", options=types, default="qwen_image" if "qwen_image" in types else types[0]),
+                io.Combo.Input("source_clip_type", options=types, default="qwen_image" if "qwen_image" in types else types[0],advanced=True),
                 io.Combo.Input("quality", options=["quick test","production","extended","custom"], default="quick test"),
                 io.Combo.Input("method", options=["ridge_lora","ridge","ridge_norm","procrustes","procrustes_norm","all"], default="ridge"),
                 io.Int.Input("num_prompts", default=2000,min=20,max=50000,advanced=True),
                 io.Int.Input("val_prompts", default=150,min=1,max=5000,advanced=True),
-                io.Int.Input("batch_size", default=1,min=1,max=32),
-                io.Int.Input("max_length", default=256,min=64,max=4096),
+                io.Int.Input("batch_size", default=1,min=1,max=32,advanced=True),
+                io.Int.Input("max_length", default=256,min=64,max=4096,advanced=True),
                 io.Combo.Input("save_dtype", options=["fp16","bf16","fp32"], default="fp16",advanced=True),
                 io.Int.Input("seed",default=42,min=0,max=2147483647,advanced=True),
                 io.String.Input("output_name",default="",advanced=True),

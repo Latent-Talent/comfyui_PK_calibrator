@@ -36,6 +36,12 @@ The collector uses Civitai's official image metadata API, with a selectable cont
 
 Saved JSONL files live in `models/plato_prompt_sets/` on the ComfyUI server. In **Calibrate Plato Key (Local Models)**, refresh the `prompt_set` dropdown and choose the named set. Leave `custom_prompts` and `prompts_file` blank when using a saved set. The existing quality/total prompt budget and `append_hf_prompts` behavior still apply. Select (none) to return to manual/Hugging Face collection. Review dataset reuse rights before redistribution.
 
+## Processing and presets
+
+The collector modal has Collect and Process tabs. Process can merge saved sets and import a small TXT/JSONL file, normalize whitespace, remove explicit model invocation tags, filter by word length, deduplicate exactly or with approximate lexical SimHash/Jaccard, balance length buckets, and prefer popular representatives. Analyze previews before/after statistics; Process and save creates a new JSONL and a processing report without editing inputs. Built-in processing presets are Clean, Diverse, and Popular + diverse. Output count 0 keeps all surviving prompts; max words 0 disables that bound. Word statistics are not actual tokenizer counts. Approximate near deduplication can miss similar prompts; semantic models, language classification, persistent activations and fitting caches are not implemented yet.
+
+Calibration Presets on the node applies built-in quick test, production, extended or ridge LoRA profiles, or saves named scalar widget settings in local browser storage. Built-ins do not change the selected models or datasets; API keys and custom prompt text are never included. Existing node ID, widget ordering and outputs are retained; loader type, batch size and max length use the native advanced widget flag. Browser/frontend support determines how advanced widgets are displayed.
+
 ## Updating
 
 ```bash

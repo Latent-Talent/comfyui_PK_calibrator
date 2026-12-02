@@ -1,5 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { createProcessPanel } from "./prompt_processor.js";
+import { addCalibrationPresets } from "./calibration_presets.js";
 
 const root = "/pk_calibrator";
 let dialog = null;
@@ -60,8 +62,27 @@ function openCollector() {
     const header = el("div", "", d); header.className = "pk-head";
     el("h2", "Plato Keys — Prompt Collector", header);
     const close = el("button", "Close", header); close.onclick = () => d.close();
-    el("p", "Collect unique public generation prompts from Civitai. No images are downloaded.", d);
-    const grid = el("div", "", d); grid.className = "pk-grid";
+    const tabs = el("div", "", d); tabs.style.cssText = "display:flex;gap:8px;margin:12px 0";
+    const collectTab = el("button", "Collect", tabs);
+    const processTab = el("button", "Process", tabs);
+    const collectPanel = el("section", "", d);
+    const processPanel = el("section", "", d);
+    processPanel.hidden = true;
+    const processor = createProcessPanel(processPanel, {el, field, request});
+    function tab(which) {
+        collectPanel.hidden = which !== "collect";
+        processPanel.hidden = which !== "process";
+        collectTab.setAttribute("aria-pressed", String(which === "collect"));
+        processTab.setAttribute("aria-pressed", String(which === "process"));
+        collectTab.style.fontWeight = which === "collect" ? "bold" : "normal";
+        processTab.style.fontWeight = which === "process" ? "bold" : "normal";
+        if (which === "process") processor.refresh();
+    }
+    collectTab.onclick = () => tab("collect");
+    processTab.onclick = () => tab("process");
+    tab("collect");
+    el("p", "Collect unique public generation prompts from Civitai. No images are downloaded.", collectPanel);
+    const grid = el("div", "", collectPanel); grid.className = "pk-grid";
     const name = field(grid, "Set name", "input", session.name);
     name.maxLength = 80;
     const host = field(grid, "Source", "select", session.host, ["civitai.red", "civitai.com"]);
@@ -70,7 +91,7 @@ function openCollector() {
     count.type = "number"; count.min = 1; count.max = 10000; count.step = 1;
     const sort = field(grid, "Sort", "select", session.sort, ["Most Reactions", "Most Collected", "Most Comments", "Newest", "Random"]);
     const period = field(grid, "Period", "select", session.period, ["AllTime", "Year", "Month", "Week", "Day"]);
-    const ratingGroup = el("fieldset", "", d);
+    const ratingGroup = el("fieldset", "", collectPanel);
     ratingGroup.style.cssText = "margin:12px 0;border:1px solid var(--border-color,#666);border-radius:5px;padding:10px";
     el("legend", "Content ratings", ratingGroup);
     const ratingRow = el("div", "", ratingGroup);
@@ -87,20 +108,20 @@ function openCollector() {
     });
     const key = field(d, "Civitai API key (or server environment variable)", "input", session.key);
     key.type = "password"; key.autocomplete = "off"; key.placeholder = "Not stored in workflows";
-    const clearKey = el("button", "Clear session API key", d);
+    const clearKey = el("button", "Clear session API key", collectPanel);
     clearKey.onclick = () => { key.value = ""; session.key = ""; };
-    el("p", "Only ratings permitted by Civitai and your account are returned. Use a trusted connection or HTTPS when accessing ComfyUI remotely.", d);
-    const actions = el("div", "", d); actions.className = "pk-actions";
+    el("p", "Only ratings permitted by Civitai and your account are returned. Use a trusted connection or HTTPS when accessing ComfyUI remotely.", collectPanel);
+    const actions = el("div", "", collectPanel); actions.className = "pk-actions";
     const start = el("button", "Collect and save", actions);
     const stop = el("button", "Cancel collection", actions); stop.disabled = true;
-    const progress = el("progress", "", d); progress.max = 1; progress.value = 0;
-    const status = el("p", "Checking collector…", d); status.setAttribute("role", "status");
-    el("hr", "", d);
-    const setsHeader = el("div", "", d); setsHeader.className = "pk-head";
+    const progress = el("progress", "", collectPanel); progress.max = 1; progress.value = 0;
+    const status = el("p", "Checking collector…", collectPanel); status.setAttribute("role", "status");
+    el("hr", "", collectPanel);
+    const setsHeader = el("div", "", collectPanel); setsHeader.className = "pk-head";
     el("h3", "Saved prompt sets", setsHeader);
     const refresh = el("button", "Refresh", setsHeader);
-    const list = el("ul", "", d);
-    el("p", "Choose a saved set in the calibration node’s prompt_set dropdown. Refresh that dropdown after collecting.", d);
+    const list = el("ul", "", collectPanel);
+    el("p", "Choose a saved set in the calibration node’s prompt_set dropdown. Refresh that dropdown after collecting.", collectPanel);
 
     let closed = false, busy = false, polling = false, lastCompleted;
     const inputs = [name, host, model, count, sort, period, ...ratings, key];
@@ -136,6 +157,7 @@ function openCollector() {
             list.replaceChildren();
             if (!data.sets.length) el("li", "No saved sets yet.", list);
             for (const set of data.sets) el("li", set.name + " — " + set.count + " prompts", list);
+            processor.updateSets(data.sets);
         } catch (error) {
             if (!closed) { list.replaceChildren(); el("li", error.message, list); }
         }
@@ -224,6 +246,7 @@ app.registerExtension({
             // Keep access on the node even on frontends without DOM widgets.
             node.addWidget("button", "Open Prompt Collector", null, openCollector, {serialize: false});
         }
+        addCalibrationPresets(node);
         node.setDirtyCanvas?.(true, true);
     },
 });
