@@ -1,3 +1,4 @@
+import { tip } from "./setting_help.js";
 // Local browser presets; only scalar calibration widget settings, never API keys.
 const KEY="plato.calibration.presets.v1";
 const fields=new Set(["source","target","preset","source_clip_type","target_clip_type","quality",
@@ -30,6 +31,12 @@ function show(node){
     const actions=elem("div","",d);actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
     const apply=elem("button","Apply",actions),save=elem("button","Save current",actions),
           remove=elem("button","Delete",actions),close=elem("button","Close",actions);
+    tip(select,"Select a built-in calibration profile or a named preset saved in this browser.");
+    tip(name,"Name for a reusable preset of the current node settings.");
+    tip(apply,"Apply the selected preset to this node. Unavailable values are skipped.");
+    tip(save,"Save the current scalar calibration settings in this browser. API keys and custom prompt text are not included.");
+    tip(remove,"Delete the selected user-saved preset. Built-in presets cannot be deleted.");
+    tip(close,"Close the preset manager.");
     const status=elem("p","",d);
     function refresh(preferred){
         select.replaceChildren();
@@ -80,6 +87,7 @@ function show(node){
 export function addCalibrationPresets(node){
     if(node.widgets?.some(w=>w.name==="pk_calibration_presets"))return;
     const link=document.createElement("a");link.href="#";link.textContent="Calibration Presets";
+    tip(link,"Apply a calibration profile or manage your saved calibration settings.");
     link.style.cssText="display:flex;align-items:center;justify-content:center;height:24px;font:12px system-ui;color:var(--link-color,#66aaff);text-decoration:underline;cursor:pointer";
     link.addEventListener("pointerdown",event=>event.stopPropagation());
     link.onclick=event=>{event.preventDefault();event.stopPropagation();show(node);};

@@ -3,6 +3,7 @@ import { api } from "../../scripts/api.js";
 import { createProcessPanel } from "./prompt_processor.js";
 import { createPreparePanel } from "./prompt_prepare.js";
 import { addCalibrationPresets } from "./calibration_presets.js";
+import { help, tip, fieldTip } from "./setting_help.js";
 
 const root = "/pk_calibrator";
 let dialog = null;
@@ -28,6 +29,7 @@ function el(tag, text, parent) {
     const node = document.createElement(tag);
     if (text) node.textContent = text;
     if (parent) parent.append(node);
+    if (tag === "button" || tag === "legend") tip(node, help[text]);
     return node;
 }
 
@@ -40,7 +42,7 @@ function field(parent, label, tag, value, options) {
         option.value = item;
     }
     input.value = value;
-    return input;
+    return fieldTip(input, help[label]);
 }
 
 function openCollector() {
@@ -83,6 +85,9 @@ function openCollector() {
         panel.id="pk-panel-"+name;panel.setAttribute("role","tabpanel");
         panel.setAttribute("aria-labelledby","pk-tab-"+name);panel.hidden=true;
     }
+    tip(buttons.collect, "Gather prompts from external sources into the permanent library.");
+    tip(buttons.process, "Clean, deduplicate and analyze saved prompts without modifying originals.");
+    tip(buttons.prepare, "Select a reproducible calibration-ready dataset with a fixed validation split.");
     const collectPanel=panels.collect, processPanel=panels.process;
     const processor=createProcessPanel(processPanel,{el,field,request});
     const preparer=createPreparePanel(panels.prepare,{el,field,request});
@@ -121,6 +126,7 @@ function openCollector() {
     const model = field(grid, "Base model", "input", session.model);
     const count = field(grid, "Unique prompt target", "input", session.count);
     count.type = "number"; count.min = 1; count.max = 10000; count.step = 1;
+    fieldTip(count, help["Unique prompt target"] + " Civitai allows up to 10,000 prompts per collection.");
     const sort = field(grid, "Sort", "select", session.sort, ["Most Reactions", "Most Collected", "Most Comments", "Newest", "Random"]);
     const period = field(grid, "Period", "select", session.period, ["AllTime", "Year", "Month", "Week", "Day"]);
     const ratingGroup = el("fieldset", "", civPanel);
@@ -136,7 +142,7 @@ function openCollector() {
         input.checked = Boolean(session.ratings & bit);
         input.value = String(bit);
         el("span", label, wrap);
-        return input;
+        return fieldTip(input, help[label]);
     });
     const key = field(civPanel, "Civitai API key", "input", session.key);
     key.type = "password"; key.autocomplete = "off"; key.placeholder = "Enter new key";
@@ -189,7 +195,7 @@ function openCollector() {
     const hfSources = request("/collector/hf_sources").then(sources => {
         sourceLabels = sources;
         for (const [id, source] of Object.entries(sources)) {
-            const option = el("option", source.label, hfDataset); option.value = id;
+            const option = el("option", source.label, hfDataset); option.value = id; tip(option, source.repo);
         }
         hfDataset.value = session.hfDataset;
     }).catch(error => { status.textContent = error.message; });
@@ -200,6 +206,7 @@ function openCollector() {
         ["hfMax", "Maximum characters", 1, 32000],
     ]) {
         const input = field(hfGrid, label, "input", session[id]);
+        if (id === "hfCount") fieldTip(input, help[label] + " Hugging Face allows up to 50,000 prompts per import.");
         input.type = "number"; input.min = min; input.max = max; input.step = 1;
         hfFields[id] = input;
     }
@@ -398,6 +405,7 @@ app.registerExtension({
         const link = document.createElement("a");
         link.href = "#";
         link.textContent = "Open Dataset Manager";
+        tip(link, "Open the shared application-wide prompt library and dataset tools.");
         link.style.cssText = "display:flex;align-items:center;justify-content:center;height:24px;font:12px system-ui;color:var(--link-color,#66aaff);text-decoration:underline;cursor:pointer;";
         link.addEventListener("pointerdown", event => event.stopPropagation());
         link.addEventListener("click", event => {

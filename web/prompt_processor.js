@@ -1,3 +1,4 @@
+import { help, fieldTip } from "./setting_help.js";
 // Independent, CPU-only processing panel.
 const session = {
     sets: [], output_name: "", preset: "Diverse", import_text: "", import_format: "txt",
@@ -27,6 +28,7 @@ export function createProcessPanel(panel, {el, field, request}) {
         wrap.style.cssText = "flex-direction:row;align-items:center";
         const input = el("input", "", wrap); input.type="checkbox";
         input.checked = session.options[key]; el("span", label, wrap);
+        fieldTip(input, help[label]);
         toggles[key] = input;
     }
     const numbers = {};
@@ -74,6 +76,7 @@ export function createProcessPanel(panel, {el, field, request}) {
         for(const item of items){
             const wrap=el("label","",sets);wrap.style.cssText="flex-direction:row;align-items:center";
             const input=el("input","",wrap);input.type="checkbox";input.checked=session.sets.includes(item.name);
+            fieldTip(input, "Include this saved set in the processing input. Multiple sets are merged; original records are retained.");
             input.disabled=busy;
             input.onchange=()=>{session.sets=input.checked?[...new Set([...session.sets,item.name])]:session.sets.filter(x=>x!==item.name);};
             el("span",item.name+" — "+item.count+" prompts",wrap);

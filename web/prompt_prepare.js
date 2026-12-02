@@ -1,3 +1,4 @@
+import { help, tip, fieldTip } from "./setting_help.js";
 // Application-wide preparation settings persist in the open browser session.
 const session={weights:{},name:"",preset:"Balanced lengths",total:"2000",validation:"150",
                seed:"42",min_words:"1",max_words:"0",ratings:31,include_unknown:true,balance:true,popular:false};
@@ -22,11 +23,12 @@ export function createPreparePanel(panel,{el,field,request}){
     const toggles={};
     function checkbox(parent,label,checked){
         const wrap=el("label","",parent);wrap.style.cssText="flex-direction:row;align-items:center";
-        const input=el("input","",wrap);input.type="checkbox";input.checked=checked;el("span",label,wrap);return input;
+        const input=el("input","",wrap);input.type="checkbox";input.checked=checked;el("span",label,wrap);return fieldTip(input,help[label]);
     }
     for(const [key,label] of [["balance","Balance word-length buckets"],["popular","Prefer popular prompts"],["include_unknown","Include unrated prompts"]])
         toggles[key]=checkbox(grid,label,session[key]);
-    const ratingBox=el("fieldset","",panel);el("legend","Content ratings",ratingBox);
+    const ratingBox=el("fieldset","",panel);const legend=el("legend","Content ratings",ratingBox);
+    tip(legend,"Allow selected saved rating categories in the prepared dataset. Unrated records are controlled separately. All recorded rating bits must be selected for a record to qualify.");
     const ratingRow=el("div","",ratingBox);ratingRow.style.cssText="display:flex;flex-wrap:wrap;gap:12px";
     const ratings=[["PG",1],["PG-13",2],["R",4],["X",8],["XXX",16]].map(([label,bit])=>[checkbox(ratingRow,label,Boolean(session.ratings&bit)),bit]);
     const composition=el("p","",panel);
@@ -54,9 +56,11 @@ export function createPreparePanel(panel,{el,field,request}){
             const row=el("div","",list);row.style.cssText="display:flex;align-items:center;gap:8px";
             const checked=Object.prototype.hasOwnProperty.call(session.weights,item.name);
             const cb=checkbox(row,item.name+" — "+item.count.toLocaleString()+" prompts",checked);
+            fieldTip(cb,"Include this saved set in the candidate pool. Its relative weight determines its requested share.");
             const weight=el("input","",row);weight.type="number";weight.min=1;weight.max=100;weight.step=1;
             weight.value=checked?String(session.weights[item.name]):"1";weight.style.width="76px";
             weight.setAttribute("aria-label","Weight for "+item.name);weight.disabled=busy||!checked;cb.disabled=busy;
+            tip(weight,"Relative source weight (1–100). For example, weights 3 and 1 request 75% and 25%. Duplicate overlap or insufficient eligible prompts can prevent the quota from being met.");
             cb.onchange=()=>{if(cb.checked)session.weights[item.name]=Number(weight.value)||1;else delete session.weights[item.name];weight.disabled=!cb.checked;showComposition();};
             weight.onchange=()=>{const v=Math.max(1,Math.min(100,Math.round(Number(weight.value)||1)));weight.value=String(v);if(cb.checked)session.weights[item.name]=v;showComposition();};
         }
