@@ -1,5 +1,6 @@
 import {createScope} from "./prompt_scope.js";
 import {fieldTip,tip} from "./setting_help.js";
+import {hasReviewImage,canFindImage,findAdjacentImage} from "./review_image_navigation.js";
 const session={sets:[],query:"",order:"stored",size:"20",page:1,filters:[],mode:"all",count:"100",start:"1",seed:"42",initialized:false};
 export function createReview(panel,{el,field,request}){
     const datasets=el("details","",panel);datasets.className="pk-review-controls";datasets.open=true;
@@ -28,97 +29,129 @@ export function createReview(panel,{el,field,request}){
     const results=el("div","",browser);results.className="pk-review-results";results.tabIndex=0;results.setAttribute("role","region");results.setAttribute("aria-label","Matching prompts");
     let closed=false,last=null,refreshing=false,opened=false;
     function updateTitles(){datasetTitle.textContent="Saved datasets · "+session.sets.length+" selected";filterTitle.textContent="Metadata filters"+(session.filters.length?" · "+session.filters.length+" active":"");}
-    function invalidate(){last=null;previous.disabled=next.disabled=true;results.replaceChildren();results.scrollTop=0;position.textContent=session.sets.length?"Loading…":"No selection";updateTitles();el("p",session.sets.length?"Loading matching prompts…":"Select a saved dataset to review.",results);}
+    function invalidate(){closeImage(false);last=null;previous.disabled=next.disabled=true;results.replaceChildren();results.scrollTop=0;position.textContent=session.sets.length?"Loading…":"No selection";updateTitles();el("p",session.sets.length?"Loading matching prompts…":"Select a saved dataset to review.",results);}
     function showError(message){invalidate();results.replaceChildren();el("p","Review unavailable: "+message,results).setAttribute("role","alert");}
     let activeImage=null;
-    function closeImage(){
+    function closeImage(restoreFocus=true){
         const current=activeImage;
         if(!current)return;
         activeImage=null;
         if(current.dialog.open)current.dialog.close();
         current.dialog.remove();
+        if(restoreFocus&&!closed){
+            results.querySelector('[data-review-image-index="'+current.index+'"]')?.focus({preventScroll:true});
+        }
     }
-    function addImagePreview(card,header,row){
-        const id=row.civitai_image_id;
-        if(!Number.isSafeInteger(id)||id<=0)return;
+    function addImagePreview(header,data,index){
+        if(!hasReviewImage(data.rows[index]))return;
         const button=el("button","View image",header);
+        button.dataset.reviewImageIndex=String(index);
         tip(button,"View the original Civitai image with the saved prompt. Click the image to open it in a new tab.");
-        button.onclick=async()=>{
-            if(closed)return;
-            closeImage();
-            // Mount outside the scrolling Review results. The native top layer
-            // keeps the preview above the fixed Dataset Manager header.
-            const manager=panel.closest("dialog");
-            if(!manager?.open)return;
-            const dialog=el("dialog","",manager);dialog.className="pk-review-lightbox";
-            dialog.setAttribute("aria-label","Civitai image and saved prompt");
-            const current={dialog};
-            activeImage=current;
-            const alive=()=>!closed&&activeImage===current&&dialog.open;
-            const body=el("div","",dialog);body.className="pk-review-lightbox-body";
-            const head=el("div","",body);head.className="pk-review-lightbox-head";
-            el("strong","Original Civitai image",head);
-            const dismiss=el("button","Close",head);dismiss.autofocus=true;
-            dismiss.onclick=closeImage;
-            const message=el("p","Looking up original Civitai image…",body);
-            message.className="pk-review-lightbox-status";message.setAttribute("role","status");
-            const media=el("div","",body);media.className="pk-review-lightbox-media";
-            const prompt=el("div","",body);prompt.className="pk-review-lightbox-prompt";
-            el("strong","Saved prompt",prompt);
-            const text=el("p",row.prompt,prompt);text.className="pk-review-text";
-            el("p","The saved prompt may differ from the original image after rewriting or cleanup.",prompt).className="pk-review-lightbox-note";
-            // A drag beginning inside the image or selectable prompt must not
-            // dismiss the modal when released outside.
-            let backdropDown=false;
-            dialog.addEventListener("pointerdown",e=>{backdropDown=e.target===dialog;});
-            dialog.addEventListener("pointercancel",()=>{backdropDown=false;});
-            dialog.addEventListener("click",e=>{
-                if(e.target===dialog&&backdropDown)closeImage();
-                backdropDown=false;
-            });
-            // Isolate the nested dialog from both the parent Escape handler
-            // and ComfyUI shortcuts while retaining native link/text behavior.
-            for(const type of ["keydown","keypress","keyup","copy","cut","paste"]){
-                dialog.addEventListener(type,e=>e.stopPropagation());
-            }
-            dialog.addEventListener("cancel",e=>{e.preventDefault();e.stopPropagation();closeImage();});
-            dialog.addEventListener("close",()=>{if(activeImage===current)activeImage=null;dialog.remove();},{once:true});
-            try{
-                dialog.showModal();
-            }catch(e){
-                closeImage();
-                return;
-            }
+        button.onclick=()=>openImage(data,index);
+    }
+    function openImage(data,index){
+        if(closed||last!==data)return;
+        closeImage(false);
+        // The nested native dialog stays in the top layer while images change.
+        const manager=panel.closest("dialog");
+        if(!manager?.open)return;
+        const dialog=el("dialog","",manager);dialog.className="pk-review-lightbox";
+        dialog.setAttribute("aria-label","Civitai image and saved prompt");
+        const current={dialog,data,index,revision:0,navigating:false,exhausted:new Set()};
+        activeImage=current;
+        const alive=()=>!closed&&activeImage===current&&dialog.open;
+        // Capture the active filters once. Background Review invalidation
+        // closes the viewer rather than mixing two different result sets.
+        const inputs={sets:[...session.sets],query:query.value,order:order.value,
+            page_size:Number(size.value),...scope.settings()};
+        const body=el("div","",dialog);body.className="pk-review-lightbox-body";
+        const head=el("div","",body);head.className="pk-review-lightbox-head";
+        const back=el("button","Previous",head);
+        const dismiss=el("button","Close",head);dismiss.autofocus=true;
+        const forward=el("button","Next",head);
+        back.setAttribute("aria-label","Previous reference image");
+        forward.setAttribute("aria-label","Next reference image");
+        dismiss.onclick=()=>closeImage();
+        const navigation=el("p","",body);navigation.className="pk-review-lightbox-status";
+        navigation.setAttribute("role","status");
+        const message=el("p","",body);message.className="pk-review-lightbox-status";message.setAttribute("role","status");
+        const media=el("div","",body);media.className="pk-review-lightbox-media";
+        const prompt=el("div","",body);prompt.className="pk-review-lightbox-prompt";
+        el("strong","Saved prompt",prompt);
+        const text=el("p","",prompt);text.className="pk-review-text";
+        el("p","The saved prompt may differ from the original image after rewriting or cleanup.",prompt).className="pk-review-lightbox-note";
+        function buttons(){
+            back.disabled=current.navigating||current.exhausted.has(-1)||!canFindImage(current.data,current.index,-1);
+            forward.disabled=current.navigating||current.exhausted.has(1)||!canFindImage(current.data,current.index,1);
+        }
+        async function show(){
+            const revision=++current.revision;
+            const valid=()=>alive()&&current.revision===revision;
+            const row=current.data.rows[current.index],id=row.civitai_image_id;
+            navigation.textContent="Prompt "+((current.data.page-1)*inputs.page_size+current.index+1)+" of "+current.data.matched+" · "+row.metadata.input_set;
+            text.textContent=row.prompt;text.scrollTop=0;
+            media.replaceChildren();
+            message.hidden=false;message.textContent="Looking up original Civitai image…";
+            dialog.scrollTop=0;buttons();
             try{
                 const info=await request("/review/image",{dataset:row.metadata.input_set,image_id:id});
-                if(!alive())return;
+                if(!valid())return;
                 if(info.image_id!==id||typeof info.url!=="string")throw Error("Invalid image lookup response.");
                 const link=el("a","",media);link.className="pk-review-lightbox-image-link";
                 link.href=info.url;link.target="_blank";link.rel="noopener noreferrer";
-                link.title="Open image in a new tab";
-                link.setAttribute("aria-label","Open image in a new tab");
-                link.hidden=true;
+                link.title="Open image in a new tab";link.setAttribute("aria-label","Open image in a new tab");link.hidden=true;
                 const img=el("img","",link);
                 img.alt="Original Civitai image associated with the saved prompt";
                 img.referrerPolicy="no-referrer";img.decoding="async";
-                img.onload=()=>{
-                    if(!alive())return;
-                    message.hidden=true;link.hidden=false;
-                };
+                img.onload=()=>{if(valid()){message.hidden=true;link.hidden=false;}};
                 img.onerror=()=>{
-                    if(!alive())return;
-                    link.remove();
-                    message.hidden=false;
+                    if(!valid())return;
+                    link.remove();message.hidden=false;
                     message.textContent="Image could not be loaded from Civitai. It may be unavailable or blocked by the browser.";
                 };
                 const page=el("a","Open on Civitai",media);page.className="pk-review-lightbox-source";
                 page.href=info.page_url;page.target="_blank";page.rel="noopener noreferrer";
-                message.textContent="Loading image…";
-                img.src=info.url;
-            }catch(e){
-                if(alive())message.textContent=e.message||"Image lookup failed.";
-            }
-        };
+                message.textContent="Loading image…";img.src=info.url;
+            }catch(e){if(valid())message.textContent=e.message||"Image lookup failed.";}
+        }
+        async function navigate(direction){
+            if(!alive()||current.navigating)return;
+            const previousStatus=navigation.textContent;
+            current.navigating=true;buttons();
+            navigation.textContent=direction<0?"Finding previous image…":"Finding next image…";
+            try{
+                const found=await findAdjacentImage(current.data,current.index,direction,
+                    page=>request("/review/browse",{...inputs,page}),alive);
+                if(!alive())return;
+                if(!found){
+                    current.exhausted.add(direction);
+                    navigation.textContent=previousStatus+" · No more images in this direction.";
+                    return;
+                }
+                if(found.data!==current.data)render(found.data);
+                current.data=found.data;current.index=found.index;current.exhausted.clear();
+                current.navigating=false;
+                void show();
+            }catch(e){if(alive())navigation.textContent=e.message||"Image navigation failed.";}
+            finally{if(alive()){current.navigating=false;buttons();}}
+        }
+        back.onclick=()=>navigate(-1);
+        forward.onclick=()=>navigate(1);
+        // Do not dismiss a drag starting on selectable text or an image.
+        let backdropDown=false;
+        dialog.addEventListener("pointerdown",e=>{backdropDown=e.target===dialog;});
+        dialog.addEventListener("pointercancel",()=>{backdropDown=false;});
+        dialog.addEventListener("click",e=>{
+            if(e.target===dialog&&backdropDown)closeImage();
+            backdropDown=false;
+        });
+        for(const type of ["keydown","keypress","keyup","copy","cut","paste"]){
+            dialog.addEventListener(type,e=>e.stopPropagation());
+        }
+        dialog.addEventListener("cancel",e=>{e.preventDefault();e.stopPropagation();closeImage();});
+        dialog.addEventListener("close",()=>{if(activeImage===current)activeImage=null;dialog.remove();},{once:true});
+        try{dialog.showModal();}catch(e){closeImage();return;}
+        void show();
     }
     function render(data){
         last=data;session.page=data.page;position.textContent="Page "+data.page+" of "+data.pages+" · "+data.matched.toLocaleString()+" matches";
@@ -133,7 +166,7 @@ export function createReview(panel,{el,field,request}){
             copy.onclick=async()=>{try{await navigator.clipboard.writeText(row.prompt);copy.textContent="Copied";}catch(e){copy.textContent="Copy unavailable";}};
             el("p",(row.metadata.content_rating||"Unrated")+" · "+(row.metadata.source||"Unknown source")+(row.metadata.base_model?" · "+row.metadata.base_model:""),card).className="pk-review-meta";
             el("p",row.prompt,card).className="pk-review-text";
-            addImagePreview(card,h,row);
+            addImagePreview(h,data,i);
             const details=el("details","",card);el("summary","Metadata",details);
             el("pre",JSON.stringify(row.metadata,null,2),details).style.cssText="white-space:pre-wrap;overflow-wrap:anywhere";
         }
