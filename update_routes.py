@@ -50,7 +50,7 @@ def valid_request(request):
 
 def active_work():
     task=collector_routes.task
-    return (gate.active_requests>0 or anima_benchmark_routes.running() or (task is not None and not task.done())
+    return (gate.active_requests>0 or anima_benchmark_routes.running() or anima_benchmark_routes.downloading() or (task is not None and not task.done())
             or (rewrite_jobs.reservation is not None and rewrite_jobs.reservation.busy())
             or rewrite_jobs.snapshot()["status"] not in rewrite_jobs.TERMINAL
             or calibration_routes.snapshot()["status"] in calibration_routes.RUNNING)

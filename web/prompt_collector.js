@@ -4,7 +4,7 @@ import { createProcessPanel } from "./prompt_processor.js?v=anima1";
 import { createPreparePanel } from "./prompt_prepare.js?v=anima1";
 import { createReview } from "./prompt_review.js?v=2";
 import { createCalibrate } from "./prompt_calibrate.js";
-import {createAnimaBenchmark} from "./anima_benchmark.js";
+import {createAnimaBenchmark} from "./anima_benchmark.js?v=2";
 import { help, tip, fieldTip } from "./setting_help.js";
 import {installModalInteraction} from "./modal_interaction.js";
 import {createUpdater} from "./extension_updater.js?v=3";

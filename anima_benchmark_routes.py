@@ -16,6 +16,8 @@ from .prompt_collector import library
 from .processing.anima_benchmark import graph,select_pairs,RUN_ID,NEGATIVE
 from .pk_calibration.format import discover_keys,load_key
 from .update_gate import guarded
+from . import anima_model_download as assets
+from threading import Event, Lock
 
 log=logging.getLogger(__name__)
 routes=PromptServer.instance.routes
@@ -23,6 +25,22 @@ lock=asyncio.Lock()
 active=None
 task=None
 ACTIVE=("queued","running","stopping")
+download_state={"status":"idle"}
+download_task=None
+download_cancel=Event()
+download_guard=Lock()
+
+
+def downloading():
+    return download_task is not None and not download_task.done()
+
+
+def download_update(**kw):
+    with download_guard:download_state.update(kw)
+
+
+def download_snapshot():
+    with download_guard:return dict(download_state)
 
 
 def running():
@@ -69,7 +87,7 @@ def choices():
                 loras=folder_paths.get_filename_list("loras"),keys=sorted(discover_keys()),
                 clip_types=list(schema["required"]["type"][0]),
                 samplers=list(sampler["sampler_name"][0]),schedulers=list(sampler["scheduler"][0]),
-                negative=NEGATIVE)
+                negative=NEGATIVE,official=assets.installed())
 
 
 def config(data):
@@ -230,7 +248,7 @@ async def load(request):
 async def start(request):
     global active,task
     async with lock:
-        if running():return web.json_response({"error":"A benchmark is already running."},status=409)
+        if running() or downloading():return web.json_response({"error":"A benchmark or model download is already running."},status=409)
         try:
             from .rewrite_jobs import reservation
             if reservation is not None and reservation.busy():raise ValueError("Another Dataset Manager GPU job is active.")
@@ -274,3 +292,52 @@ async def score(request):
         persist(state)
         return web.json_response(state)
     except (ValueError,TypeError,OSError) as exc:return web.json_response({"error":str(exc)},status=400)
+
+
+def download_work():
+    try:
+        selected=assets.installed()
+        for role,(_,name,_,_) in assets.ASSETS.items():
+            if download_cancel.is_set():raise InterruptedError()
+            if role in selected:continue
+            download_update(status="running",file=name,received=0,total_bytes=0,installed=dict(selected))
+            selected[role]=assets.download_one(role,lambda r,n,t:download_update(received=n,total_bytes=t),download_cancel.is_set)
+        download_update(status="complete",message="Official Anima files ready.",installed=dict(selected))
+    except InterruptedError:
+        download_update(status="cancelled",message="Download cancelled. Completed files retained.")
+    except Exception as exc:
+        log.exception("Official Anima download failed")
+        download_update(status="error",message="Download failed. Check free space, network and console. "+(str(exc) if isinstance(exc,RuntimeError) else "")[:500])
+
+
+@routes.get("/pk_calibrator/anima-benchmark/download/status")
+async def download_status(request):
+    return web.json_response(download_snapshot())
+
+
+@routes.post("/pk_calibrator/anima-benchmark/download")
+@guarded
+async def start_download(request):
+    global download_task
+    from .update_routes import valid_request
+    if not valid_request(request):return web.json_response({"error":"Same-origin JSON required."},status=403)
+    try:
+        d=await request.json()
+        if not isinstance(d,dict) or d.get("confirm") is not True:raise ValueError("Confirm official model download.")
+        async with lock:
+            if downloading() or running():raise ValueError("A benchmark or download is already active.")
+            download_cancel.clear()
+            with download_guard:
+                download_state.clear()
+                download_state.update(status="running",message="Checking existing files…",installed={},received=0,total_bytes=0)
+            download_task=asyncio.create_task(asyncio.to_thread(download_work))
+            return web.json_response(download_snapshot(),status=202)
+    except (ValueError,TypeError) as exc:return web.json_response({"error":str(exc)},status=400)
+
+
+@routes.post("/pk_calibrator/anima-benchmark/download/cancel")
+async def cancel_download(request):
+    from .update_routes import valid_request
+    if not valid_request(request):return web.json_response({"error":"Same-origin JSON required."},status=403)
+    if downloading():download_cancel.set();download_update(message="Cancelling download…")
+    return web.json_response(download_snapshot())

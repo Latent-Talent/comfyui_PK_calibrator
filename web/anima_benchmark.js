@@ -8,6 +8,13 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
     const header=el("div","",panel);header.className="pk-head";
     el("h3","Benchmark settings",header);
     const refreshButton=el("button","Refresh models and datasets",header);
+    const downloadBar=el("div","",panel);downloadBar.className="pk-head";
+    const download=el("button","Download missing official Anima models",downloadBar);
+    const cancelDownload=el("button","Cancel download",downloadBar);cancelDownload.hidden=true;
+    const downloadProgress=el("progress","",panel);downloadProgress.hidden=true;downloadProgress.max=1;
+    const downloadStatus=el("p","",panel);downloadStatus.setAttribute("role","status");
+    const license=el("a","Official Anima model license (non-commercial)",panel);
+    license.href="https://huggingface.co/circlestone-labs/Anima/blob/main/LICENSE.md";license.target="_blank";license.rel="noopener noreferrer";
     const form=el("div","",panel);form.className="pk-grid";
     const inputs={};
     for(const [k,label] of [["dataset","Prepared semantic dataset"],["model","Anima diffusion model"],["clip","Native Qwen 0.6B CLIP"],["vae","VAE"],["lora","Optional model LoRA"],["source","Optional Plato source CLIP"],["key","Optional Anima Plato Key"],["source_type","Source CLIP type"],["sampler","Sampler"],["scheduler","Scheduler"],["split","Dataset split"]]){
@@ -34,7 +41,7 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
     previous.disabled=next.disabled=true;
     const summary=el("p","",panel);summary.className="pk-word-hint";
     const results=el("div","",panel);
-    let closed=false,opened=false,loading=false,polling=false,busy=false,ready=false,activeId=null,view=null,timer=null,lastRender="";
+    let closed=false,opened=false,loading=false,polling=false,busy=false,ready=false,activeId=null,view=null,timer=null,lastRender="",downloadBusy=false,downloadPolling=false,official={},lastDownloadStatus="";
     function fill(select,values,current,optional=false,prefer=null){
         select.replaceChildren();
         if(optional){const o=el("option","None",select);o.value="";}
@@ -48,7 +55,9 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
     function lock(){
         const running=!!activeId;
         for(const i of Object.values(inputs))i.disabled=busy||running;
-        start.disabled=busy||running||!ready;stop.disabled=busy||!running;
+        start.disabled=busy||running||downloadBusy||!ready;stop.disabled=busy||!running;
+        download.disabled=busy||running||downloadBusy||Object.keys(official).length===3;
+        cancelDownload.hidden=!downloadBusy;
         refreshButton.disabled=busy||loading;
     }
     async function refresh(){
@@ -56,10 +65,12 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
         opened=true;loading=true;lock();
         try{
             const opts=await request("/anima-benchmark/options");if(closed)return;
+            official=opts.official||{};
+            if(!downloadBusy)downloadStatus.textContent=Object.keys(official).length+"/3 official files installed (existing files reused by name).";
             for(const [key,list,optional,prefer] of [
-                ["dataset",opts.datasets.map(x=>x.name),false],["model",opts.models,false,opts.models.find(x=>/anima/i.test(x))],
-                ["clip",opts.clips,false,opts.clips.find(x=>/qwen.*0[._]?6b/i.test(x))],
-                ["vae",opts.vaes,false,opts.vaes.find(x=>/qwen_image_vae/i.test(x))],
+                ["dataset",opts.datasets.map(x=>x.name),false],["model",opts.models,false,official.model||opts.models.find(x=>/anima/i.test(x))],
+                ["clip",opts.clips,false,official.clip||opts.clips.find(x=>/qwen.*0[._]?6b/i.test(x))],
+                ["vae",opts.vaes,false,official.vae||opts.vaes.find(x=>/qwen_image_vae/i.test(x))],
                 ["lora",opts.loras,true],["source",opts.clips,true],["key",opts.keys,true],
                 ["source_type",opts.clip_types,false,"qwen_image"],["sampler",opts.samplers,false,"euler"],["scheduler",opts.schedulers,false,"simple"]]){
                 session[key]=fill(inputs[key],list,session[key],optional,prefer);
@@ -75,7 +86,7 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
     async function loadRuns(){
         const d=await request("/anima-benchmark/runs");if(closed)return;
         activeId=d.active;
-        const old=runSelect.value||session.run;
+        const old=session.run||runSelect.value;
         runSelect.replaceChildren();
         if(!d.runs.length){const o=el("option","No saved runs",runSelect);o.value="";}
         for(const r of d.runs){const o=el("option",r.dataset+" · "+r.created+" · "+r.status+" ("+r.done+"/"+r.total+")",runSelect);o.value=r.id;}
@@ -157,7 +168,7 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
         finally{polling=false;}
     }
     start.onclick=async()=>{
-        if(busy||activeId||!ready)return;
+        if(busy||activeId||downloadBusy||!ready)return;
         if(!Object.keys(numeric).every(k=>inputs[k].value!==""&&inputs[k].checkValidity())){error.textContent="Check numeric settings.";return;}
         const data=Object.fromEntries(Object.entries(inputs).map(([k,i])=>[k,k in numeric?Number(i.value):i.value]));
         if(!confirm("Run up to "+(data.limit*data.seed_count*(data.key?4:3))+" images through ComfyUI's backend queue?"))return;
@@ -165,7 +176,7 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
         try{
             const s=await request("/anima-benchmark/start",data);if(closed)return;
             activeId=s.id;view=s;session.run=s.id;session.page=0;
-            await loadRuns();runSelect.value=s.id;render();
+            await loadRuns();runSelect.value=s.id;session.run=s.id;view=s;render();
         }catch(e){if(!closed)error.textContent=e.message;}
         finally{busy=false;lock();void poll();}
     };
@@ -176,7 +187,33 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
         catch(e){if(!closed)error.textContent=e.message;}
         finally{busy=false;lock();void poll();}
     };
-    refreshButton.onclick=refresh;
-    timer=setInterval(poll,1500);
+    async function pollDownload(){
+        if(closed||!opened||downloadPolling)return;
+        downloadPolling=true;
+        try{
+            const s=await request("/anima-benchmark/download/status");if(closed)return;
+            downloadBusy=s.status==="running";
+            downloadProgress.hidden=!downloadBusy;
+            downloadProgress.max=Math.max(1,s.total_bytes||1);downloadProgress.value=s.received||0;
+            if(s.status!=="idle")downloadStatus.textContent=downloadBusy?(s.file||s.message)+" · "+((s.received||0)/1e6).toFixed(0)+" / "+((s.total_bytes||0)/1e6).toFixed(0)+" MB":s.message;
+            if(s.status==="complete"&&lastDownloadStatus!=="complete"){
+                for(const [role,value] of Object.entries(s.installed||{}))session[role]=value;
+                await refresh();
+            }
+            lastDownloadStatus=s.status;
+        }catch(e){if(!closed)downloadStatus.textContent=e.message;}
+        finally{downloadPolling=false;lock();}
+    }
+    download.onclick=async()=>{
+        if(downloadBusy||activeId||busy)return;
+        if(!confirm("Download missing official Anima base model, Qwen encoder and VAE from Hugging Face (up to 5.6 GB)? By continuing, you accept the official non-commercial model license."))return;
+        downloadBusy=true;lock();
+        try{await request("/anima-benchmark/download",{confirm:true});}
+        catch(e){downloadBusy=false;downloadStatus.textContent=e.message;}
+        finally{lock();void pollDownload();}
+    };
+    cancelDownload.onclick=async()=>{try{await request("/anima-benchmark/download/cancel",{});}catch(e){downloadStatus.textContent=e.message;}};
+    refreshButton.onclick=()=>{void refresh();void pollDownload();};
+    timer=setInterval(()=>{void poll();void pollDownload();},1500);
     return {refresh,close(){closed=true;clearInterval(timer);}};
 }
