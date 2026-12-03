@@ -430,7 +430,33 @@ class PKDirectPatchCLIP(io.ComfyNode):
         return io.NodeOutput(patched,"Target: "+target+"\n"+key.summary())
 
 
-NODES = [PKDirectPatchCLIP, PlatoKeyLoad, PlatoKeyCompose, PlatoKeyPatchCLIP, PlatoKeyEncode, PlatoKeyApply, PlatoKeyCompare]
+class AnimaSemanticTeacher(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id=f"{NAMESPACE}.AnimaSemanticTeacher",
+            display_name="Anima Semantic Teacher Compare (Experimental)",
+            category=CATEGORY,
+            description="Compare native original, native enhanced and enhanced Qwen states with original T5 queries. Use the same native Anima model and fixed seed for each output.",
+            inputs=[io.Clip.Input("native_anima_clip"),
+                    io.String.Input("original",multiline=True,dynamic_prompts=False),
+                    io.String.Input("enhanced",multiline=True,dynamic_prompts=False)],
+            outputs=[io.Conditioning.Output(display_name="native_original"),
+                     io.Conditioning.Output(display_name="native_enhanced"),
+                     io.Conditioning.Output(display_name="shared_query"),
+                     io.String.Output(display_name="info")])
+
+    @classmethod
+    def execute(cls,native_anima_clip,original,enhanced):
+        from .anima_semantic import native_variants,native_parts
+        a,b,c=native_variants(native_anima_clip,original,enhanced)
+        h1,i1,_=native_parts(a)
+        h2,i2,_=native_parts(b)
+        report=f"Original: {h1.shape[1]} Qwen / {i1.numel()} T5 tokens. Enhanced: {h2.shape[1]} Qwen / {i2.numel()} T5 tokens. Shared query: enhanced Qwen / original T5. Image comparisons required."
+        return io.NodeOutput(a,b,c,report)
+
+
+NODES = [PKDirectPatchCLIP, PlatoKeyLoad, PlatoKeyCompose, PlatoKeyPatchCLIP, PlatoKeyEncode, PlatoKeyApply, PlatoKeyCompare, AnimaSemanticTeacher]
 
 
 class PlatoKeysExtension(ComfyExtension):

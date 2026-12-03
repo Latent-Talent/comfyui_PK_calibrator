@@ -17,3 +17,25 @@ Each manifest row specifies original/enhanced variant, prompt, pair ID and seed.
 
 ## Phase 2: pending
 Cache frozen source and teacher hidden states. Extract the original Anima adapter without changing checkpoint weights. Compare native enhanced conditioning to enhanced Qwen states with original T5 queries (shared slots); test whether the latter actually improves generated images before training a residual. If successful, initialize from a normal Ridge key and train a low-rank residual through the frozen adapter using original-query-aligned outputs, with FP32 loss and regularization toward the baseline. If shared queries lose the teacher improvement, design a separate query/slot alignment method rather than matching unrelated positions. Adapter training, semantic key export, image generation and GPU validation are not implemented in phase 1.
+
+## Phase 2a: shared query evaluation and cached adapter probe
+
+The experimental **Anima Semantic Teacher Compare** node takes the native Anima Qwen3-0.6B CLIP, original prompt and enhanced prompt. Connect each of the three conditioning outputs to otherwise identical KSamplers using the same seed, latent, negative conditioning, sampler, steps, CFG and model. The third output uses enhanced Qwen states with original T5 IDs and weights; Anima applies its own adapter normally. Compare against an existing Plato Key on the original prompt separately. Do not use a patched CLIP as the native input. This node does not train or alter the diffusion model. Use the teacher manifest for a consistent set of prompts and seeds. It is not necessary to run all three samplers simultaneously.
+
+### Offline conditioning cache
+
+Run with ComfyUI idle or stopped; this separate Python process uses the same GPU and does not participate in the workflow reservation gate. Substitute actual model file paths and use the native nonquantized Anima diffusion checkpoint for adapter extraction. The script reads only the adapter weights from that checkpoint, strictly checks the layout and freezes them. It caches native original/enhanced Qwen hidden states, exact T5 IDs and weights, and optionally raw larger-encoder activations. The encoders load sequentially; adapter processing defaults to CPU FP32. For faster GPU BF16 adapter evaluation use `--adapter-device cuda --adapter-dtype bfloat16`.
+
+```bash
+cd ~/ComfyUI
+.venv/bin/python custom_nodes/comfyui_PK_calibrator/tools/anima_conditioning_probe.py \
+  models/plato_prompt_sets --dataset "Anima semantic pilot" \
+  --comfy-root "$PWD" \
+  --target /path/to/qwen3_06b.safetensors \
+  --anima /path/to/anima.safetensors \
+  --cache "$HOME/anima-semantic-cache" --split validation --limit 10
+```
+
+Optional: append `--source /path/to/large-qwen.safetensors --source-type qwen_image --key /path/to/anima-ridge.safetensors` to cache raw source states and compare the existing projection. Source/key compatibility (including exact checkpoint identity) must be verified by the operator. Do not use a normalized or multi-layer key. Cache files use atomic safetensors writes and signatures based on checkpoint paths, sizes, modification times and relevant code version/file identities, not full checkpoint content hashes. Remove the cache if replacing checkpoints without changing their timestamps. The report compares native original, shared-query teacher and optional baseline Plato output only on matching original T5 query positions, excluding zero padding; native enhanced outputs are also stored but are not compared token-by-token against mismatched query positions.
+
+These metrics diagnose conditioning differences, not visual quality. Native vs enhanced vs shared-query image comparison is the gate for training. If shared-query images lose the teacher's improvements, do not fit a residual to that target; investigate query alignment. Adapter-aware residual training/export remains pending. Only native floating-point adapter layouts are supported, not quantized adapters or alternate expanded semantic connectors.
