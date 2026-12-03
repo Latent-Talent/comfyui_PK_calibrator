@@ -24,10 +24,14 @@ def image_id(value):
     return None
 
 
+def valid_host(value):
+    return isinstance(value, str) and value in HOSTS
+
+
 def is_reference(row):
     return image_id(row.get("image_id")) is not None and (
         row.get("source") == "civitai" or row.get("rewrite_original_source") == "civitai"
-        or row.get("civitai_host") in HOSTS)
+        or valid_host(row.get("civitai_host")))
 
 
 def rating_mask(value):
@@ -44,16 +48,16 @@ def reference(lib, dataset, ident):
     with lib.review_snapshot([dataset]) as (db, _):
         for item in db.execute("""SELECT m.metadata AS row_meta, d.metadata AS set_meta
             FROM memberships m JOIN datasets d ON d.id=m.dataset_id
-            WHERE d.name=? AND CAST(json_extract(m.metadata,'$.image_id') AS TEXT)=?""",
-            (dataset, str(ident))):
+            WHERE d.name=? AND CAST(json_extract(m.metadata,'$.image_id') AS INTEGER)=?""",
+            (dataset, ident)):
             row = json.loads(item["row_meta"])
-            if not is_reference(row):
+            if not is_reference(row) or image_id(row.get("image_id")) != ident:
                 continue
             meta = json.loads(item["set_meta"])
             host = row.get("civitai_host")
-            if host not in HOSTS:
-                host = meta.get("host")
-            if host not in HOSTS:
+            if not valid_host(host):
+                host = meta.get("host") if isinstance(meta, dict) else None
+            if not valid_host(host):
                 host = "civitai.com"  # legacy derived sets may lack host provenance
             # Never broaden the rating scope beyond the saved reference.
             mask = rating_mask(row.get("rewrite_original_rating_bits")) or rating_mask(row.get("rating_bits")) or 1
@@ -94,7 +98,7 @@ def result(data, ident, host, mask, rating_bits):
 
 
 async def lookup(ident, host, mask, key, rating_bits):
-    if host not in HOSTS or image_id(ident) is None or not rating_mask(mask):
+    if not valid_host(host) or image_id(ident) is None or not rating_mask(mask):
         raise ValueError("Invalid Civitai image reference.")
     params = {"imageId": str(ident), "limit": "1", "type": "image",
               "browsingLevel": str(mask)}

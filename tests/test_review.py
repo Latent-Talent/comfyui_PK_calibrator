@@ -103,3 +103,12 @@ class ReviewTests(unittest.TestCase):
         row=review.browse({"sets":["Rewrite"]},self.lib)["rows"][0]
         self.assertEqual(row["civitai_image_id"],456)
         self.assertEqual(review.civitai_preview.reference(self.lib,"Rewrite",456),(456,"civitai.red",1))
+
+
+    def test_malformed_image_metadata_does_not_break_review(self):
+        self.lib.publish("Malformed",[{"prompt":"not a reference","image_id":22,"civitai_host":{}},
+                                      {"prompt":"legacy reference","source":"civitai","image_id":"0023","civitai_host":[]}])
+        data=review.browse({"sets":["Malformed"]},self.lib)
+        self.assertIsNone(data["rows"][0]["civitai_image_id"])
+        self.assertEqual(data["rows"][1]["civitai_image_id"],23)
+        self.assertEqual(review.civitai_preview.reference(self.lib,"Malformed",23),(23,"civitai.com",1))
