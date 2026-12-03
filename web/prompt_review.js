@@ -1,6 +1,6 @@
 import {createScope} from "./prompt_scope.js";
 import {fieldTip,tip} from "./setting_help.js";
-const session={sets:[],query:"",order:"stored",size:"20",page:1,filters:[],mode:"all",count:"100",start:"1",seed:"42"};
+const session={sets:[],query:"",order:"stored",size:"20",page:1,filters:[],mode:"all",count:"100",start:"1",seed:"42",initialized:false};
 export function createReview(panel,{el,field,request}){
     el("p","Browse saved prompts and inspect their metadata. Review never changes a dataset or runs a model.",panel);
     const head=el("div","",panel);head.className="pk-head";el("h3","Saved sets",head);
@@ -20,7 +20,7 @@ export function createReview(panel,{el,field,request}){
     const previous=el("button","Previous",nav),position=el("span","",nav),next=el("button","Next",nav);
     previous.disabled=next.disabled=true;
     const results=el("div","",panel);results.style.cssText="display:grid;gap:10px";
-    let closed=false,last=null,initialSelection=true,refreshing=false;
+    let closed=false,last=null,refreshing=false,opened=false;
     function invalidate(){last=null;previous.disabled=next.disabled=true;results.replaceChildren();position.textContent="";el("p",session.sets.length?"Loading matching prompts…":"Select a saved dataset to review.",results);}
     function showError(message){invalidate();results.replaceChildren();el("p","Review unavailable: "+message,results).setAttribute("role","alert");}
     function render(data){
@@ -51,9 +51,9 @@ export function createReview(panel,{el,field,request}){
         if(closed)return;
         const old=session.sets.join("\0");
         session.sets=session.sets.filter(name=>items.some(x=>x.name===name));
-        if(initialSelection&&items.length){
+        if(opened&&!session.initialized&&items.length){
             if(!session.sets.length){const first=items.find(x=>x.count>0)||items[0];session.sets=[first.name];}
-            initialSelection=false;
+            session.initialized=true;
         }
         list.replaceChildren();
         if(!items.length)el("p","No saved sets.",list);
@@ -67,16 +67,16 @@ export function createReview(panel,{el,field,request}){
                 session.sets=input.checked?[...session.sets,item.name]:session.sets.filter(n=>n!==item.name);change(true);
             };
         }
-        if(old!==session.sets.join("\0"))change(true);
+        if(opened&&old!==session.sets.join("\0"))change(true);
     }
     async function refresh(){
         if(closed||refreshing)return;
-        refreshing=true;reload.disabled=true;
+        opened=true;refreshing=true;reload.disabled=true;
         try{const d=await request("/sets");if(!closed){updateSets(d.sets);scope.schedule(true);}}
         catch(e){if(!closed)showError(e.message);}
         finally{refreshing=false;if(!closed)reload.disabled=false;}
     }
-    clearSets.onclick=()=>{initialSelection=false;session.sets=[];list.querySelectorAll("input").forEach(i=>i.checked=false);change(true);};
+    clearSets.onclick=()=>{session.initialized=true;session.sets=[];list.querySelectorAll("input").forEach(i=>i.checked=false);change(true);};
     reload.onclick=refresh;
     invalidate();
     return {refresh,updateSets,close(){closed=true;scope.close();}};

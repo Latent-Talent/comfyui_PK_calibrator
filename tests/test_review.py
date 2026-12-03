@@ -14,6 +14,8 @@ collector.library=lambda:None
 collector.NONE="(none)"
 collector.set_names=lambda:[]
 collector.resolve_set=lambda name:None
+collector.set_path=lambda name:None
+collector.publish=lambda *a,**kw:None
 server=types.ModuleType("server")
 class Routes:
     def post(self,*args,**kwargs):return lambda fn:fn
@@ -59,3 +61,12 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.lib.rows("Partial")
     def test_missing_set(self):
         with self.assertRaisesRegex(ValueError,"no longer exists"):review.browse({"sets":["Missing"]},self.lib)
+
+    def test_multiple_large_sets_have_no_aggregate_limit(self):
+        # 50,001 memberships but only a small number of unique prompt strings.
+        self.lib.publish("Large1",({"prompt":"a"} for _ in range(25000)))
+        self.lib.publish("Large2",({"prompt":"b"} for _ in range(25001)))
+        result=review.browse({"sets":["Large1","Large2"],"page":5001,"page_size":10},self.lib)
+        self.assertEqual(result["matched"],50001)
+        self.assertEqual(result["rows"][0]["prompt"],"b")
+        self.assertEqual(len(result["rows"]),1)

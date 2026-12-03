@@ -93,7 +93,7 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
             tip(op,rating?"Match the exact stored rating, exclude it from rated records, or select rated/unrated records. Combined ratings are distinct values.":"Case-insensitive text comparison, numeric comparison, or field presence. Missing values never match comparisons.");
             tip(value,rating?"Select a named rating. Counts refer to the selected input sets. Combined labels preserve the original recorded classification.":"Enter a value or choose a suggestion when available.");
             tip(remove,"Remove this metadata rule.");
-            key.onchange=()=>{rule.field=key.value;rule.value="";rule.operator="equals";drawRules();filterChanged();};
+            key.onchange=()=>{rule.field=key.value;rule.value="";rule.operator=review?"exists":"equals";drawRules();filterChanged();};
             op.onchange=()=>{rule.operator=op.value;value.hidden=["exists","missing"].includes(rule.operator);filterChanged();};
             value.oninput=()=>{rule.value=value.value;filterChanged();};
             if(rating)value.onchange=()=>{rule.value=value.value;filterChanged();};
