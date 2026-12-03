@@ -272,6 +272,7 @@ async def start_route(request):
         try:
             if reservation is None or store is None:
                 raise ValueError("Native worker reservation or rewrite storage unavailable.")
+            if reservation.busy(): return web.json_response({"error":"The GPU worker is reserved by another Dataset Manager job."},status=409)
             job=await asyncio.to_thread(prepare,await request.json())
             ident=uuid.uuid4().hex
             if job["mode"]=="save":
@@ -293,6 +294,7 @@ async def resume_route(request):
         ident=None;claimed=False
         try:
             if reservation is None or store is None: raise ValueError("Rewrite worker or storage unavailable.")
+            if reservation.busy(): return web.json_response({"error":"The GPU worker is reserved by another Dataset Manager job."},status=409)
             data=await request.json();ident=data.get("id")
             if not isinstance(ident,str): raise ValueError("Choose a saved rewrite job.")
             await asyncio.to_thread(store.claim,ident);claimed=True

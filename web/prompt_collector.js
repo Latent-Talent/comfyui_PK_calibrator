@@ -3,7 +3,7 @@ import { api } from "../../scripts/api.js";
 import { createProcessPanel } from "./prompt_processor.js";
 import { createPreparePanel } from "./prompt_prepare.js";
 import { createReview } from "./prompt_review.js";
-import { addCalibrationPresets } from "./calibration_presets.js";
+import { createCalibrate } from "./prompt_calibrate.js";
 import { help, tip, fieldTip } from "./setting_help.js";
 
 const root = "/pk_calibrator";
@@ -31,6 +31,7 @@ function el(tag, text, parent) {
     if (text) node.textContent = text;
     if (parent) parent.append(node);
     if (tag === "button" || tag === "legend") tip(node, help[text]);
+    if(tag==="button"){node.type="button";if(!/^(Collect and save|Import and save|Process and save|Prepare dataset|Start calibration|Rewrite and save|Resume \/ retry failed)$/.test(text||""))node.classList.add("secondary","outline");}
     return node;
 }
 
@@ -48,11 +49,14 @@ function field(parent, label, tag, value, options) {
 
 function openCollector() {
     if (dialog?.open) return;
-    const d = dialog = el("dialog", "", document.body);
-    d.className = "pk-prompt-collector";
-    const style = el("style", "", d);
+    const host=el("div","",document.body);
+    const shadow=host.attachShadow({mode:"open"});
+    const css=el("link","",shadow);css.rel="stylesheet";css.href=new URL("./vendor/pico.conditional.min.css",import.meta.url).href;
+    const d = dialog = el("dialog", "", shadow);
+    d.className = "pk-prompt-collector pico";
+    const style = el("style", "", shadow);
     style.textContent = `
-      .pk-prompt-collector{background:var(--comfy-menu-bg,#242424);color:var(--input-text,#eee);border:1px solid var(--border-color,#666);border-radius:10px;width:min(820px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:88vh;padding:clamp(12px,3vw,22px);box-sizing:border-box;font:14px system-ui;overflow-y:auto;overflow-x:hidden;overflow-wrap:anywhere;scrollbar-gutter:stable;container-type:inline-size}
+      .pk-prompt-collector{--pico-font-size:14px;--pico-spacing:.7rem;--pico-border-radius:.45rem;--pico-form-element-spacing-vertical:.55rem;--pico-form-element-spacing-horizontal:.7rem;--pico-typography-spacing-vertical:.7rem;background:var(--comfy-menu-bg,var(--pico-background-color,#242424));color:var(--input-text,var(--pico-color,#eee));border:1px solid var(--border-color,var(--pico-muted-border-color,#666));border-radius:12px;width:min(960px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:90vh;padding:clamp(12px,3vw,24px);box-sizing:border-box;font:14px system-ui;overflow-y:auto;overflow-x:hidden;overflow-wrap:anywhere;scrollbar-gutter:stable;container-type:inline-size;margin:auto;}
       .pk-prompt-collector::backdrop{background:rgba(0,0,0,.55)}
       .pk-prompt-collector h2,.pk-prompt-collector h3{margin:0 0 12px}
       .pk-prompt-collector *, .pk-prompt-collector *::before,.pk-prompt-collector *::after{box-sizing:border-box;min-width:0;max-width:100%}
@@ -74,13 +78,20 @@ function openCollector() {
       @container (max-width:280px){.pk-prompt-collector .pk-set-row{grid-template-columns:minmax(0,1fr)}}
       .pk-prompt-collector .pk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:12px}
       .pk-prompt-collector label{display:flex;flex-direction:column;gap:5px}
-      .pk-prompt-collector input,.pk-prompt-collector select,.pk-prompt-collector button{font:inherit;color:inherit;background:var(--comfy-input-bg,#343434);border:1px solid var(--border-color,#666);border-radius:5px;padding:8px;min-width:0}
+      .pk-prompt-collector :is(input,select,textarea,button){font-size:14px;min-width:0;margin-bottom:0}
+      .pk-prompt-collector button{width:auto;line-height:1.3}
+      .pk-prompt-collector :is(input,select,textarea):not([type=checkbox]):not([type=radio]){background-color:var(--comfy-input-bg,var(--pico-form-element-background-color));color:inherit}
+      .pk-prompt-collector fieldset{padding:12px;border:1px solid var(--pico-muted-border-color);border-radius:8px}
+      .pk-prompt-collector legend{font-weight:600;padding-inline:5px}
+      .pk-prompt-collector :is(h2,h3){color:inherit}
+      .pk-prompt-collector section{margin-bottom:0}
+      .pk-prompt-collector :is(button,input,select,textarea):focus-visible{outline:2px solid var(--pico-primary);outline-offset:2px}
       .pk-prompt-collector button{cursor:pointer}.pk-prompt-collector button:disabled{opacity:.45;cursor:default}
       .pk-prompt-collector p{line-height:1.45;margin:10px 0}
       .pk-prompt-collector progress{width:100%;height:16px}
       .pk-prompt-collector ul{max-height:155px;overflow:auto;margin:8px 0;padding-left:22px}
       .pk-prompt-collector hr{border:0;border-top:1px solid var(--border-color,#666);margin:18px 0}
-      .pk-prompt-collector .pk-sticky-top{position:sticky;top:0;background:var(--comfy-menu-bg,#242424);z-index:3;padding-bottom:6px}
+      .pk-prompt-collector .pk-sticky-top{position:sticky;top:0;background:var(--comfy-menu-bg,var(--pico-background-color));z-index:3;padding-bottom:6px}
       .pk-prompt-collector .pk-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border-color,#666);margin:12px 0 6px;padding-top:5px}
       .pk-prompt-collector .pk-rewrite-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:8px;border:1px solid var(--border-color,#666);border-radius:6px}
       .pk-prompt-collector .pk-rewrite-toolbar progress{display:block;height:8px;margin-top:5px}
@@ -88,23 +99,30 @@ function openCollector() {
       @container (max-width:360px){.pk-prompt-collector .pk-rewrite-toolbar{grid-template-columns:minmax(0,1fr)}}
 
       .pk-prompt-collector .pk-tabs button{border:1px solid transparent;border-radius:6px 6px 0 0;background:transparent;flex:1 1 0;padding:10px 4px;white-space:normal;overflow-wrap:anywhere;margin-bottom:-1px;opacity:.72}
-      .pk-prompt-collector .pk-tabs button[aria-selected=true]{background:var(--comfy-input-bg,#343434);border-color:var(--border-color,#666);border-bottom:2px solid var(--input-text,#eee);opacity:1;font-weight:600}
+      .pk-prompt-collector .pk-tabs button[aria-selected=true]{background:var(--pico-primary-background);color:var(--pico-primary-inverse);border-color:var(--pico-primary-border);opacity:1;font-weight:600}
+      .pk-prompt-collector .pk-tabs button:not([aria-selected=true]){color:inherit}
+      @container (max-width:420px){.pk-prompt-collector .pk-tabs{flex-wrap:wrap}.pk-prompt-collector .pk-tabs button{flex:1 1 28%}}
       .pk-prompt-collector .pk-tabs button:hover{opacity:1}
       .pk-prompt-collector [hidden]{display:none!important}
     `;
+    const color=getComputedStyle(d).backgroundColor.match(/[\d.]+/g);
+    if(color&&color.length>=3){const [r,g,b]=color.map(Number);d.dataset.theme=(r*.299+g*.587+b*.114)>140?"light":"dark";}
+    else d.dataset.theme=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
+    d.setAttribute("aria-label","Plato Keys Dataset Manager");
     const header = el("div", "", d); header.className = "pk-head";
     el("h2", "Plato Keys — Dataset Manager", header);
-    const close = el("button", "Close", header); close.onclick = () => d.close();
+    const close = el("button", "Close", header); close.className="secondary outline";close.onclick = () => d.close();
     const sticky=el("div","",d);sticky.className="pk-sticky-top";
     const tabs = el("div", "", sticky); tabs.className = "pk-tabs";
     tabs.setAttribute("role","tablist"); tabs.setAttribute("aria-label","Dataset Manager");
-    const buttons={}, panels={}, tabNames=["collect","process","review","prepare"];
+    const buttons={}, panels={}, tabNames=["collect","process","review","prepare","calibrate"];
     for(const name of tabNames){
         const button=buttons[name]=el("button",name[0].toUpperCase()+name.slice(1),tabs);
         button.type="button";button.id="pk-tab-"+name;button.setAttribute("role","tab");
         button.setAttribute("aria-controls","pk-panel-"+name);
     }
     const rewriteToolbar=el("div","",sticky);rewriteToolbar.className="pk-rewrite-toolbar";rewriteToolbar.hidden=true;
+    const calibrationToolbar=el("div","",sticky);calibrationToolbar.className="pk-rewrite-toolbar";calibrationToolbar.hidden=true;
     for(const name of tabNames){
         const panel=panels[name]=el("section","",d);
         panel.id="pk-panel-"+name;panel.setAttribute("role","tabpanel");
@@ -117,6 +135,8 @@ function openCollector() {
     const processor=createProcessPanel(processPanel,{el,field,request,rewriteToolbar,onLibraryChanged:()=>loadSets()});
     const preparer=createPreparePanel(panels.prepare,{el,field,request});
     const reviewer=createReview(panels.review,{el,field,request});
+    const calibrator=createCalibrate(panels.calibrate,{el,field,request,toolbar:calibrationToolbar});
+    tip(buttons.calibrate,"Fit and export Plato Keys without a workflow node.");
     tip(buttons.review,"Browse saved prompts, including incomplete rewrite results, without editing them.");
     function tab(which,focus=false){
         session.activeTab=which;
@@ -130,6 +150,7 @@ function openCollector() {
         if(which==="process")processor.refresh();
         if(which==="prepare")preparer.refresh();
         if(which==="review")reviewer.refresh();
+        if(which==="calibrate")calibrator.refresh();
         if(which==="collect")queueMicrotask(()=>{if(!closed)loadSets();});
     }
     for(const name of tabNames){
@@ -448,9 +469,10 @@ function openCollector() {
         clearInterval(timer);
         processor.close();
         reviewer.close();
+        calibrator.close();
         remember();
         key.value = "";
-        d.remove();
+        host.remove();
         if (dialog === d) dialog = null;
     }, {once:true});
     d.showModal();
@@ -487,35 +509,5 @@ app.registerExtension({
                 });
             },
         });
-    },
-    nodeCreated(node) {
-        if (node.comfyClass !== "plato_keys.CalibrateLocal" &&
-            node.constructor?.comfyClass !== "plato_keys.CalibrateLocal") return;
-        if (node.widgets?.some(widget => widget.name === "pk_prompt_collector_link")) return;
-
-        const link = document.createElement("a");
-        link.href = "#";
-        link.textContent = "Open Dataset Manager";
-        tip(link, "Open the shared application-wide prompt library and dataset tools.");
-        link.style.cssText = "display:flex;align-items:center;justify-content:center;height:24px;font:12px system-ui;color:var(--link-color,#66aaff);text-decoration:underline;cursor:pointer;";
-        link.addEventListener("pointerdown", event => event.stopPropagation());
-        link.addEventListener("click", event => {
-            event.preventDefault();
-            event.stopPropagation();
-            openCollector();
-        });
-
-        if (typeof node.addDOMWidget === "function") {
-            const widget = node.addDOMWidget("pk_prompt_collector_link", "custom", link, {
-                serialize: false,
-                hideOnZoom: true,
-            });
-            widget.computeSize = width => [width, 24];
-        } else {
-            // Keep access on the node even on frontends without DOM widgets.
-            node.addWidget("button", "Open Dataset Manager", null, openCollector, {serialize: false});
-        }
-        addCalibrationPresets(node);
-        node.setDirtyCanvas?.(true, true);
     },
 });

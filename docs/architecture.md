@@ -6,8 +6,8 @@
 
 | Component | Files | Responsibility |
 | --- | --- | --- |
-| Extension | __init__.py | V3 calibration node registration and reservation setup |
-| App modal | web/prompt_collector.js | Shared tabs, collection status, saved sets, sidebar/menu/node entry points |
+| Extension | __init__.py | V3 Calibrate tab registration and reservation setup |
+| App modal | web/prompt_collector.js | Shared tabs, collection status, saved sets, sidebar/menu entry points |
 | Process UI | web/prompt_processor.js, prompt_scope.js, prompt_rewrite.js | Filtering, subset selection, CPU and LLM processing controls |
 | Prepare UI | web/prompt_prepare.js | Source weights, coverage and snapshot building |
 | Help/presets | web/setting_help.js, calibration_presets.js | Tooltips and browser-local calibration profiles |
@@ -16,7 +16,7 @@
 | Processing | processing/datasets.py, scope.py, pipeline.py, processing_routes.py | Input loading, metadata discovery, rule matching, seeded subset and CPU operations |
 | LLM rewrite | processing/rewrite.py, rewrite_jobs.py, worker_reservation.py | Structured editing protocol, exclusive native-worker reservation, progress and save |
 | Prepare | processing/prepare.py, prepare_routes.py | Quotas, normalized deduplication, validation allocation |
-| Calibration | runner.py, prompt_mix.py, prepared_calibrate.py, lora_calibrate.py | Subprocess launch, upstream corpus adapters and low-rank refinement |
+| Calibration | calibration_routes.py, web/prompt_calibrate.js, runner.py, prompt_mix.py, prepared_calibrate.py, lora_calibrate.py | Subprocess launch, upstream corpus adapters and low-rank refinement |
 
 ## SQLite library
 
@@ -95,3 +95,5 @@ Some tests use mocked dependencies; native GPU/queue, frontend and external-prov
 Current planned but unimplemented capabilities include persistent semantic embeddings, semantic diversity/category optimization, incremental activation caches, persistent fitting statistics. Do not rely on these as existing features.
 
 The rewrite_jobs and rewrite_items tables store a durable fixed input plan, configuration, per-ordinal outcomes, attempt counts and completion sequence. Each SQLite transaction commits both the output membership and completion marker. Restart recovery marks previously active jobs paused. GET /rewrite/jobs lists persisted jobs; POST /rewrite/resume claims a paused/partial/error job; POST /rewrite/finalize explicitly accepts a partial output. Incomplete sets are visible in Collect but blocked as inputs until complete/finalized. The same native worker reservation is used for continuation.
+
+Calibration routes: GET /calibrate/options, GET /calibrate/status, POST /calibrate/start, POST /calibrate/cancel. Calibration shares the native-worker reservation with rewrite. Its subprocess logs are streamed to a bounded modal log buffer and retained on disk. Prepared inputs are snapshotted before execution. The modal uses the conditional Pico CSS distribution in a shadow root, with small layout overrides for dense responsive forms. It does not load third-party resources at runtime.

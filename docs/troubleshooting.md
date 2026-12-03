@@ -4,8 +4,8 @@
 
 | Symptom | What to check |
 | --- | --- |
-| Node or modal missing | Restart ComfyUI, refresh browser, check server import errors, ensure recent V3-compatible ComfyUI and upstream PlatoKeys are installed. Remove obsolete standalone calibrator directories from custom_nodes. |
-| Sidebar opens a panel | Current frontend supports onToggle. Older versions use a compatibility fallback; use the node link or application menu if needed. |
+| Modal missing | Restart ComfyUI, refresh browser, check server import errors, ensure recent V3-compatible ComfyUI and upstream PlatoKeys are installed. Remove obsolete standalone calibrator directories from custom_nodes. |
+| Sidebar opens a panel | Current frontend supports onToggle. Older versions use a compatibility fallback; use the application menu if needed. |
 | Civitai API key appears blank | Saved keys are intentionally not returned to the browser. Check credential status and leave the field blank to reuse. |
 | Civitai HTTP error | Check API access/key, host, base model, supported sort/period and content permissions. No images are downloaded. |
 | Civitai collected fewer than requested | Feed exhausted, metadata missing, rating/model mismatch, duplicates or page limit. Check scanned and saved counts. |
@@ -25,13 +25,13 @@
 | Rewrite waits in queue | The Dataset Manager waits for the currently executing workflow to finish, then reserves the native worker before pending workflows. Check the modal status. |
 | Prepare cannot save | Inspect requested vs actual quotas. Reduce total or adjust weights/filters for overlapping or insufficient source sets. |
 | Validation count rejected | Set it to at most 10% of total, including validation in total. |
-| Prepared set not listed on node | Refresh prompt_set. Ensure the selected set was saved, not only previewed. |
+| Prepared set not listed in Calibrate | Refresh models and datasets. Ensure the selected set was saved, not only previewed. |
 | Prepared counts differ from quality | Prepared datasets deliberately override quality/num_prompts/val_prompts. |
 | Calibration model fails to load | Verify checkpoint format, loader type and architecture. Not all quantized checkpoints are supported. |
 | Layer tap mismatch | Restore automatic source/target layers; default Krea 2 uses 12 source taps and does not allow concatenation. |
 | Calibration out of memory or disk | Lower batch_size or max_length, use smaller test corpus or compatible checkpoint, choose a larger scratch drive. |
 | Calibration fails | Review ComfyUI console and output/plato_calibration_logs/ for the failing step. |
-| Deleted set reappears in a workflow | Refresh the node dropdown and select another saved set. Existing workflow references are not automatically rewritten. |
+| Deleted set still selected | Refresh the dataset dropdown and select another saved set. Old calibration workflows are no longer supported. |
 
 ## Update procedure
 

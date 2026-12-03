@@ -69,7 +69,8 @@ def main(argv=None):
     calibrate_comfy.gather_calibration_prompts = partial(mix_prompts, prompt_corpus)
     if cfg.ridge_lora:
         from lora_calibrate import main as lora_main
-        return lora_main(["--upstream", cfg.upstream, *args])
+        sys.argv=[sys.argv[0],"--upstream",cfg.upstream,*args]
+        return lora_main()
     return calibrate_comfy.main(args)
 
 

@@ -22,6 +22,10 @@ class WorkerReservation:
         self.running=None
         queue.get=self.get
 
+    def busy(self):
+        with self.queue.not_empty:
+            return self.pending is not None or self.running is not None
+
     def submit(self, token, work, on_error):
         with self.queue.not_empty:
             if self.pending is not None or self.running is not None:

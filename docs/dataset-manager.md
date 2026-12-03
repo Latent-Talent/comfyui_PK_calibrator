@@ -247,7 +247,7 @@ Click **Preview coverage**. The report shows eligible unique prompts, requested 
 
 If a source lacks enough distinct eligible prompts or overlaps another source, the requested composition may be infeasible. Reduce the total or adjust weights/filters. Saving requires all quotas and the requested validation count to be satisfied; the tool does not silently replace shortages with another source.
 
-Click **Prepare dataset** to save. Select the named prepared set in the calibration node. The intended calibration path preserves its exact membership and prompt-level split, bypassing automatic Hugging Face and domain prompt additions. See the [calibration guide](calibration.md) for the distinction between prepared and legacy inputs.
+Click **Prepare dataset** to save. Select the named prepared set in the Calibrate tab. The intended calibration path preserves its exact membership and prompt-level split, bypassing automatic Hugging Face and domain prompt additions. See the [calibration guide](calibration.md) for the distinction between prepared and legacy inputs.
 
 ## Further reading
 
@@ -262,3 +262,5 @@ While a rewrite is queued or running, the sticky toolbar directly below the moda
 ## Independent processing modes and Review
 
 Choose CPU or GPU at the top of Process. CPU performs cleaning and sampling; GPU only rewrites selected nonblank prompts, without CPU cleanup/deduplication. Both use metadata filters and subset selection, and save separate outputs. Existing resumable jobs retain their original input snapshot. Review is read-only: select saved sets (including incomplete jobs), apply metadata filters, search prompt text, sort and page through results. Expand Metadata or copy a prompt. Review does not load a model or modify datasets. Review is capped at 50,000 memberships per request.
+
+Open the Calibrate tab after Prepare. The former workflow calibration node has been removed. See [Calibration guide](calibration.md).

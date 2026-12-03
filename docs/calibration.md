@@ -6,7 +6,7 @@ A Plato Key aligns representations from a source text encoder with the target te
 
 ## Model selection
 
-Add **Calibrate Plato Key (Local Models)** (node ID plato_keys.CalibrateLocal, category conditioning/plato keys). It is an output node and can run independently. The loader discovers local .safetensors checkpoints in registered text_encoders and clip folders.
+Open Dataset Manager → **Calibrate**. It runs independently of workflows. The loader discovers local .safetensors checkpoints in registered text_encoders and clip folders.
 
 - **Source:** replacement encoder, such as a larger compatible Qwen checkpoint.
 - **Target:** original encoder for the diffusion model whose conditioning representation is expected.
@@ -104,20 +104,19 @@ Higher rank/epochs can increase capacity, compute and memory; evaluate against h
 
 ## Calibration presets
 
-The node's **Calibration Presets** link opens built-in Quick test, Production, Extended and Ridge LoRA profiles. Built-ins change only their specified fitting/count settings, not model or dataset choices. Save current captures supported scalar widget settings in browser localStorage under a name; apply or delete saved profiles from the same dialog. Presets exclude API keys and inline prompt text. They are browser-specific, not dataset-manager settings.
+The **Calibration presets** section offers built-in Quick test, Production, Extended and Ridge LoRA profiles. Built-ins change only their specified fitting/count settings, not model or dataset choices. Save current captures supported scalar form settings in browser localStorage under a name; apply or delete saved profiles from the same dialog. Presets exclude API keys and inline prompt text. They are browser-specific, not dataset-manager settings.
 
 ## Execution and outputs
 
 The runner launches upstream calibration in a subprocess using the ComfyUI Python interpreter. It unloads cached models first, passes temporary directories through TMPDIR/TEMP/TMP, captures progress/logs and terminates the child on interruption. This is separate from the in-process LLM rewriting path.
 
-Successful jobs publish a unique directory under models/plato_keys/<preset>/ with key files, metrics and calibration.log. Logs (including failed runs) are also retained under output/plato_calibration_logs/. Temporary scratch and staging directories are cleaned after the job. The node returns:
+Successful jobs publish a unique directory under models/plato_keys/<preset>/ with key files, metrics and calibration.log. Logs (including failed runs) are also retained under output/plato_calibration_logs/. Temporary scratch and staging directories are cleaned after the job. The Calibrate tab displays:
 
 | Output | Description |
 | --- | --- |
-| plato_key | Loaded typed Plato Key |
 | key_path | Selected key path |
 | report | Key summary and metrics |
-| key_files | JSON list of key paths |
+| key_files | All exported method paths |
 | calibration_log | Log file path |
 
 Use the resulting key in the compatible upstream PlatoKeys workflow. The residual factor file is separate from the returned key list. Keep the matching source checkpoint and target architecture when deploying a key.
@@ -127,3 +126,5 @@ Use the resulting key in the compatible upstream PlatoKeys workflow. The residua
 Start with a small known dataset. Compare the baseline target encoder and the replacement plus Plato Key using the same generation parameters and test prompts. Evaluate identity/attribute binding, composition, style, text, language and long prompts, as relevant to the application. Increase calibration set size only after verifying the model/loader and key work end to end. Numeric calibration metrics are useful diagnostics but do not substitute for image evaluation.
 
 [Back to Dataset Manager](dataset-manager.md) · [Troubleshooting](troubleshooting.md)
+
+Click Start calibration. The current workflow finishes first; the same worker reservation used by rewriting prevents any other Dataset Manager GPU job from running simultaneously. Progress, recent log lines, metrics and key paths appear in the modal; Cancel calibration is also visible in the sticky toolbar. Closing the modal leaves work running, and reopening restores the current job. Calibration is not resumable after a server restart; incomplete subprocess outputs are not published. Existing node-based workflows must remove the old calibration node. Use the upstream inference nodes to load/use the exported key.

@@ -80,7 +80,7 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
         source_layers="", lora_rank=64, lora_epochs=3, lora_lr=0.0001,
         lora_batch=256, lora_device="auto", custom_prompts="", target_clip_type="auto",
         prompts_file="", cache_directory="", target_layers="", concat_source_layers=False,
-        append_hf_prompts=False, prepared=False):
+        append_hf_prompts=False, prepared=False, on_event=None, on_publish=None):
     available = models()
     if source not in available or target not in available:
         raise ValueError("Choose existing source and target checkpoints.")
@@ -178,7 +178,8 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
         mm.unload_all_models()
         gc.collect()
         mm.soft_empty_cache()
-        bar = ProgressBar(100)
+        bar = ProgressBar(100) if on_event is None else None
+        if on_event: on_event(progress=0,log_path=str(log_path),message="Loading and encoding calibration prompts.")
         q = queue.Queue()
         last = 0
         with log_path.open("w", encoding="utf-8", buffering=1) as log:
@@ -218,8 +219,9 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
                     elif "saved " in line:
                         progress = min(99, max(72, last + 5))
                     if progress > last:
-                        bar.update_absolute(progress, 100)
+                        if bar: bar.update_absolute(progress, 100)
                         last = progress
+                    if on_event: on_event(progress=last,line=line.rstrip())
                 while proc.poll() is None:
                     mm.throw_exception_if_processing_interrupted()
                     try:
@@ -241,9 +243,11 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
         metrics = export / f"{prefix}_metrics.json"
         if not metrics.is_file():
             raise RuntimeError(f"Missing metrics. See {log_path}")
+        if on_publish: on_publish()
         shutil.copy2(log_path, export / "calibration.log")
         export.rename(dest)
-    bar.update_absolute(100, 100)
+    if bar: bar.update_absolute(100, 100)
+    if on_event: on_event(progress=100,message="Key files exported.")
     paths = {m: dest / f"{prefix}_{m}.safetensors" for m in expected}
     report = (dest / f"{prefix}_metrics.json").read_text(encoding="utf-8")
     return paths, log_path, report

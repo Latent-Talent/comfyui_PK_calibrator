@@ -17,7 +17,7 @@ Requires [ComfyUI-PlatoKeys](https://github.com/Nynxz/ComfyUI-PlatoKeys) and a r
 | Calibrate | Local source/target checkpoints, architecture presets, four closed-form projection methods, optional low-rank ridge refinement, prepared dataset integration |
 | Library | Shared prompt storage, provenance, processing reports, confirmed deletion, legacy JSONL import |
 
-Collect, Process and Prepare are available in a single application-wide modal. They do not require a workflow. Calibration runs through the Calibrate Plato Key (Local Models) output node.
+Collect, Process, Review, Prepare and Calibrate are available in a single application-wide modal. No workflow nodes are registered by this extension. Existing upstream PlatoKeys inference nodes remain unchanged.
 
 ## Installation
 
@@ -32,26 +32,26 @@ git clone https://github.com/Nynxz/ComfyUI-PlatoKeys.git
 
 Skip cloning repositories that are already installed. Follow the upstream PlatoKeys installation instructions for any additional dependencies. The datasets package is needed for Hugging Face streaming.
 
-If upgrading from an older standalone calibrator, move the old ComfyUI-PlatoKeys-Calibrator or ComfyUI-PlatoKey-Calibrator extension directories outside custom_nodes. Keep the upstream ComfyUI-PlatoKeys repository and all existing model/data directories. Workflows using the removed PlatoKeyCalibrator node must be migrated to Calibrate Plato Key (Local Models).
+If upgrading from an older standalone calibrator, move the old ComfyUI-PlatoKeys-Calibrator or ComfyUI-PlatoKey-Calibrator extension directories outside custom_nodes. Keep the upstream ComfyUI-PlatoKeys repository and all existing model/data directories. Existing workflows containing this extension's calibration node must remove it and use the modal Calibrate tab instead. Exported keys and upstream inference nodes are unaffected.
 
 Restart ComfyUI and refresh the browser.
 
 ## Quick start
 
-1. Open **Dataset Manager** using the sidebar database icon, Plato Keys application menu, or link on the Calibrate node.
+1. Open **Dataset Manager** using the sidebar database icon or Plato Keys application menu.
 2. **Collect:** import prompts from Civitai or Hugging Face into a new named set.
 3. **Process:** select the set, optionally filter and limit the prompts, preview CPU processing, and save a new set. Enable local LLM modification if you want to apply an edit instruction to each prompt.
 4. **Prepare:** select collected or processed sets, assign relative weights, specify total and validation counts, preview coverage, and save the prepared dataset.
-5. Add **Calibrate Plato Key (Local Models)**. Select the larger source encoder, the diffusion architecture's original target encoder, and the architecture preset.
-6. Refresh the prompt_set dropdown and select the prepared dataset. Keep custom_prompts and prompts_file empty.
-7. Queue calibration. Use the resulting key with the upstream PlatoKeys nodes.
+5. Open **Calibrate**. Select the larger source encoder, the diffusion architecture's original target encoder, and the architecture preset.
+6. Refresh the saved prompt set dropdown and select the prepared dataset. Keep custom_prompts and prompts_file empty.
+7. Start calibration. Use the resulting key with the upstream PlatoKeys nodes.
 
 For an initial Qwen3.8-27B → Krea 2 calibration, a starting configuration is source CLIP type qwen_image, architecture krea2, target CLIP type auto, method ridge and automatic layer selection. Confirm your checkpoint is supported by your installed ComfyUI. Without a prepared dataset, use quick test before increasing the quality profile. With a prepared dataset, its saved size overrides the quality profile.
 
 ## Documentation
 
 - [Dataset Manager user guide](docs/dataset-manager.md): Collect, Process, LLM modification, metadata filters, selection, Prepare, settings and worked examples.
-- [Calibration guide](docs/calibration.md): source/target model selection, node settings, key methods, quality presets, prompt handling and outputs.
+- [Calibration guide](docs/calibration.md): source/target model selection, calibration settings, key methods, quality presets, prompt handling and outputs.
 - [Architecture and data storage](docs/architecture.md): database schema, provenance, queue execution, routes and operational limits.
 - [Troubleshooting](docs/troubleshooting.md): collection, dataset processing, queue, calibration and update issues.
 
@@ -78,3 +78,5 @@ Dataset Manager GPU rewrites reserve the native worker between workflows instead
 LLM save jobs checkpoint successful prompts individually. Automatic retries use a larger token budget; failed rows remain retryable. Resume in Process → Saved rewrite jobs after interruption or restart. Incomplete datasets are labeled and withheld from calibration/processing until completed or explicitly finalized.
 
 Process now has independent CPU and GPU modes: GPU rewrite receives the filtered selection directly without CPU cleaning. Review provides read-only filtered browsing, text search, sorting, pagination and metadata, including committed rows of incomplete rewrite sets.
+
+The modal uses locally bundled [Pico CSS 2.1.1](https://picocss.com/) (MIT), isolated in a shadow root so ComfyUI and unrelated extensions retain their own styles. Calibration and rewrite share one exclusive worker reservation. No synthetic workflow is submitted.
