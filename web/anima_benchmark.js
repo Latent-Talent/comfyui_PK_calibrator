@@ -39,7 +39,7 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL,apiURL}){
     const evalModel=field(evalGrid,"Vision evaluator","select",session.eval_model,[]);
     const evalType=field(evalGrid,"Evaluator CLIP type","select",session.eval_type,[]);
     const evalQuestions=field(evalGrid,"Max visual requirements","input",session.eval_questions);
-    evalQuestions.type="number";evalQuestions.min=4;evalQuestions.max=32;evalQuestions.step=1;
+    evalQuestions.type="number";evalQuestions.min=4;evalQuestions.max=32;evalQuestions.step=1;evalQuestions.required=true;
     const autoLabel=el("label","",evalBox);const autoEval=el("input","",autoLabel);autoEval.type="checkbox";autoEval.checked=session.auto_eval;
     el("span","Automatically evaluate after generation",autoLabel);
     const evalActions=el("div","",evalBox);evalActions.className="pk-actions";
@@ -75,7 +75,7 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL,apiURL}){
         for(const i of Object.values(inputs))i.disabled=busy||running;
         const evaluating=evalBusy||["queued","running","stopping"].includes(evalJob?.status);
         start.disabled=busy||running||downloadBusy||evaluating||!ready;
-        evaluate.disabled=busy||running||downloadBusy||evaluating||!evalModel.value||!view?.results?.some(r=>r.status==="complete");
+        evaluate.disabled=busy||running||downloadBusy||evaluating||!evalModel.value||!evalQuestions.checkValidity()||!view?.results?.some(r=>r.status==="complete");
         evalStop.disabled=!["queued","running"].includes(evalJob?.status);
         for(const i of [evalModel,evalType,evalQuestions,autoEval])i.disabled=running||evaluating||busy;stop.disabled=busy||!running;
         download.disabled=busy||running||downloadBusy||Object.keys(official).length===3;
@@ -152,6 +152,19 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL,apiURL}){
                 for(const value of [names[v]||v,m.adherence.toFixed(1)+"%",m.coverage.toFixed(1)+"%",m.quality.toFixed(2)+"/5",m.win_rate.toFixed(1)+"%"])el("td",value,tr);
             }
             el("small","Unknown answers earn no adherence credit; coverage reports certainty. Tied wins split credit. Quality is a VLM estimate.",autoSummary);
+            const categories=el("details","",autoSummary);el("summary","Adherence by requirement category",categories);
+            const ct=el("table","",categories);ct.className="pk-anima-eval-table";
+            const ch=el("tr","",ct);
+            const variants=Object.entries(report.summary.variants);
+            for(const label of ["Category",...variants.map(([v])=>names[v]||v)])el("th",label,ch);
+            const cats=[...new Set(variants.flatMap(([,m])=>Object.keys(m.categories||{})))].sort();
+            for(const cat of cats){
+                const tr=el("tr","",ct);el("td",cat,tr);
+                for(const [,m] of variants){
+                    const c=m.categories?.[cat],n=c?c.yes+c.no+c.unknown:0;
+                    el("td",n?(100*c.yes/n).toFixed(1)+"% ("+c.yes+"/"+n+")":"—",tr);
+                }
+            }
         }
         if(report?.config){
             el("small","Evaluator: "+report.config.model,exports);
@@ -306,6 +319,7 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL,apiURL}){
         finally{lock();void pollEvaluation();}
     };
     evalModel.addEventListener("change",lock);
+    evalQuestions.addEventListener("input",lock);
     refreshButton.onclick=()=>{void refresh();void pollDownload();void pollEvaluation();};
     timer=setInterval(()=>{void poll();void pollDownload();void pollEvaluation();},1500);
     return {refresh,close(){closed=true;clearInterval(timer);}};

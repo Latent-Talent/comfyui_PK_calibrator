@@ -137,6 +137,8 @@ def work(job):
         utils.set_progress_bar_global_hook(private_progress)
         with torch.inference_mode():
             if job["cancel"].is_set():raise InterruptedError()
+            current=Path(folder_paths.get_full_path_or_raise("text_encoders",cfg["model"])).resolve()
+            if image_identity(current)!=cfg["identity"]:raise ValueError("Evaluator model file changed. Start evaluation again.")
             clip=CLIPLoader().load_clip(cfg["model"],type=cfg["clip_type"],device=cfg["device"])[0]
             verify_vision(clip)
             done=failed=0
@@ -170,6 +172,7 @@ def work(job):
                             update(job,message=f"Evaluating image {done+1}/{job['status']['total']}…")
                             judgment=call(clip,protocol.judge_prompt(requirements),cfg["max_tokens"],
                                           lambda s:protocol.parse_judgment(s,requirements),job,load_image(path))
+                            if image_identity(path)!=image_id:raise ValueError("Benchmark image changed during evaluation; retry.")
                             report["entries"][key]=dict(status="complete",plan_id=plan_id,image_identity=image_id,
                                 requirements=requirements,judgment=judgment,metrics=protocol.metrics(judgment))
                     except (ValueError,OSError) as exc:
