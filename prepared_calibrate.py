@@ -1,4 +1,4 @@
-"""Use an immutable prepared snapshot in the upstream calibrator subprocess."""
+"""Use an immutable prepared snapshot in the local calibrator subprocess."""
 import argparse
 import json
 import sys
@@ -26,29 +26,13 @@ def prepared_prompts(num_prompts=3000, *, prompts_file=None, include_domain_mix=
     return values,"prepared:"+Path(prompts_file).stem
 
 def main():
-    parser=argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--upstream",required=True)
-    parser.add_argument("--ridge-lora",action="store_true")
-    cfg,args=parser.parse_known_args()
-    sys.path.insert(0,str(Path(cfg.upstream).resolve()))
-    from scripts import calibrate_comfy
-    # Validate the supplied split against the actual upstream request.
-    def gather(num_prompts=3000, *, prompts_file=None, include_domain_mix=True, seed=42):
-        values,label=prepared_prompts(num_prompts,prompts_file=prompts_file)
-        with Path(prompts_file).open(encoding="utf-8") as stream:
-            n=sum(json.loads(line).get("prepared_split")=="validation" for line in stream if line.strip())
-        val_parser=argparse.ArgumentParser(add_help=False)
-        val_parser.add_argument("--val-prompts",type=int,required=True)
-        val,_=val_parser.parse_known_args(args)
-        if n!=val.val_prompts:
-            raise ValueError("Prepared validation count does not match requested count.")
-        return values,label
-    calibrate_comfy.gather_calibration_prompts=gather
-    if cfg.ridge_lora:
-        from lora_calibrate import main as lora_main
-        sys.argv=[sys.argv[0],"--upstream",cfg.upstream,*args]
-        return lora_main()
-    return calibrate_comfy.main(args)
+    """Compatibility entry point, now using the local launcher."""
+    from calibration_launch import main as launch
+    args=list(sys.argv[1:])
+    ridge_lora="--ridge-lora" in args
+    args=[arg for arg in args if arg!="--ridge-lora"]
+    sys.argv=[sys.argv[0],"--selected-method","ridge_lora" if ridge_lora else "all","--prepared",*args]
+    return launch()
 
 if __name__=="__main__":
     raise SystemExit(main())

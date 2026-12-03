@@ -4,7 +4,7 @@ An application-wide prompt dataset manager and local-model Plato Key calibration
 
 Supported calibration presets: **Krea 2** and **MOSS-Image**. The dataset manager is independent of the diffusion architecture.
 
-Requires [ComfyUI-PlatoKeys](https://github.com/Nynxz/ComfyUI-PlatoKeys) and a recent [ComfyUI](https://github.com/Comfy-Org/ComfyUI) with compatible native model loading and custom extension support. The LLM rewriting feature also requires native text generation (TextGenerateV2).
+Requires a recent [ComfyUI](https://github.com/Comfy-Org/ComfyUI) with compatible native model loading and custom extension support. The LLM rewriting feature also requires native text generation (TextGenerateV2).
 
 ## Features
 
@@ -17,7 +17,7 @@ Requires [ComfyUI-PlatoKeys](https://github.com/Nynxz/ComfyUI-PlatoKeys) and a r
 | Calibrate | Local source/target checkpoints, architecture presets, four closed-form projection methods, optional low-rank ridge refinement, prepared dataset integration |
 | Library | Shared prompt storage, provenance, processing reports, confirmed deletion, legacy JSONL import |
 
-Collect, Process, Review, Prepare and Calibrate are available in a single application-wide modal. No workflow nodes are registered by this extension. Existing upstream PlatoKeys inference nodes remain unchanged.
+Collect, Process, Review, Prepare and Calibrate are available in a single application-wide modal. Self-contained calibration and inference nodes are included; no other custom-node repository is required.
 
 ## Installation
 
@@ -26,13 +26,12 @@ From your ComfyUI installation, using its own Python environment:
 ```bash
 cd ~/ComfyUI/custom_nodes
 git clone https://github.com/Latent-Talent/comfyui_PK_calibrator.git
-git clone https://github.com/Nynxz/ComfyUI-PlatoKeys.git
 ~/ComfyUI/.venv/bin/python -m pip install datasets
 ```
 
-Skip cloning repositories that are already installed. Follow the upstream PlatoKeys installation instructions for any additional dependencies. The datasets package is needed for Hugging Face streaming.
+Skip cloning repositories that are already installed. The datasets package is needed for Hugging Face streaming.
 
-If upgrading from an older standalone calibrator, move the old ComfyUI-PlatoKeys-Calibrator or ComfyUI-PlatoKey-Calibrator extension directories outside custom_nodes. Keep the upstream ComfyUI-PlatoKeys repository and all existing model/data directories. Existing workflows containing this extension's calibration node must remove it and use the modal Calibrate tab instead. Exported keys and upstream inference nodes are unaffected.
+If upgrading from an older standalone calibrator, move the old ComfyUI-PlatoKeys-Calibrator or ComfyUI-PlatoKey-Calibrator extension directories outside custom_nodes. Keep all existing model/data directories. Migrate old inference nodes to the Calibrator equivalents before removing the separate PlatoKeys extension. Existing workflows containing this extension's calibration node must remove it and use the modal Calibrate tab instead. Existing exported key files remain compatible.
 
 Restart ComfyUI and refresh the browser.
 
@@ -44,7 +43,7 @@ Restart ComfyUI and refresh the browser.
 4. **Prepare:** select collected or processed sets, assign relative weights, specify total and validation counts, preview coverage, and save the prepared dataset.
 5. Open **Calibrate**. Select the larger source encoder, the diffusion architecture's original target encoder, and the architecture preset.
 6. Refresh the saved prompt set dropdown and select the prepared dataset. Keep custom_prompts and prompts_file empty.
-7. Start calibration. Use the resulting key with the upstream PlatoKeys nodes.
+7. Start calibration. Use the resulting key with the Calibrator inference nodes.
 
 For an initial Qwen3.8-27B → Krea 2 calibration, a starting configuration is source CLIP type qwen_image, architecture krea2, target CLIP type auto, method ridge and automatic layer selection. Confirm your checkpoint is supported by your installed ComfyUI. Without a prepared dataset, use quick test before increasing the quality profile. With a prepared dataset, its saved size overrides the quality profile.
 
@@ -66,7 +65,7 @@ Restart ComfyUI and refresh the browser. Back up the prompt library and existing
 
 ## Current scope and limitations
 
-- Calibration compatibility depends on upstream PlatoKeys and the native ComfyUI model loader. Not every text encoder supports autoregressive generation.
+- Calibration compatibility depends on the local engine and the native ComfyUI model loader. Not every text encoder supports autoregressive generation.
 - GPU LLM rewriting reserves the native worker and can occupy it for a long time. Rewrites checkpoint each successful prompt to SQLite; interrupted jobs can resume.
 - Processing and preparation coverage are lexical, not semantic. Semantic embeddings, category classification, activation caching and fitting-statistic caching are not implemented.
 - The extension is designed for a trusted ComfyUI server. The Civitai credential is stored locally on the server, not encrypted. Do not expose its routes to untrusted clients.
@@ -81,8 +80,12 @@ Process now has independent CPU and GPU modes: GPU rewrite receives the filtered
 
 The modal uses native HTML controls and scoped CSS in a shadow root, following ComfyUI theme colors without any external UI framework. Calibration and rewrite share one exclusive worker reservation. No synthetic workflow is submitted.
 
-Calibration fits only the selected method (Ridge LoRA also exports its Ridge baseline); All exports all four standard keys. When the installed upstream solver matches the verified implementation, All shares FP64 decompositions and Ridge candidate scoring across paired variants after a runtime numerical parity test. Otherwise it uses original upstream solvers. Each run saves a performance JSON beside the key files. No GPU math precision changes or persistent activation caches are introduced.
+Calibration fits only the selected method (Ridge LoRA also exports its Ridge baseline); All exports all four standard keys. When the local reference solver matches the verified implementation, All shares FP64 decompositions and Ridge candidate scoring across paired variants after a runtime numerical parity test. Otherwise it uses local reference solvers. Each run saves a performance JSON beside the key files. No GPU math precision changes or persistent activation caches are introduced.
 
 ### Updating
 
 Open Dataset Manager to check for updates. When an update is available, click Update and confirm; then restart ComfyUI manually and refresh the browser. The updater only supports clean, fast-forward official `main` Git checkouts and refuses to overwrite local changes. Manual `git pull --ff-only` remains supported.
+
+### Self-contained inference
+
+Use Load CLIP → **Plato Key — Patch CLIP (Calibrator)** → CLIP Text Encode. Choose a key under `models/plato_keys/` and leave target architecture on Auto. The separate Load Plato Key, Patch CLIP, Encode, Apply, Compose and Compare nodes are also available under `conditioning/Plato Key Calibrator`. Their IDs use `pk_calibrator.*` so the original extension can coexist while migrating workflows. Old workflows must replace their old nodes (or change corresponding `plato_keys.*` IDs to `pk_calibrator.*` in saved workflow JSON after making a backup). Existing key files do not need conversion. Do not remove any models or saved prompt data. The original extension is optional, not imported or discovered by this one. See [attribution and license](pk_calibration/THIRD_PARTY.md).

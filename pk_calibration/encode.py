@@ -260,8 +260,7 @@ def encode_with_key(
     if layer_spec == "last" or isinstance(layer_spec, list):
         if hasattr(work_clip, "clip_layer"):
             work_clip.clip_layer(None)
-        if isinstance(layer_spec, list):
-            override_ln = key.meta.source_layer_norm
+        override_ln = key.meta.source_layer_norm
     elif isinstance(layer_spec, int):
         if hasattr(work_clip, "clip_layer"):
             work_clip.clip_layer(layer_spec)
@@ -311,10 +310,13 @@ def patch_clip_with_key(
     if clip is None:
         raise ValueError("Patch CLIP (Plato Key) requires a valid CLIP input.")
 
+    if getattr(clip,"_pk_calibrator_patched",False):
+        raise ValueError("CLIP is already patched by Plato Key Calibrator. Use the original source CLIP.")
     patched = clip.clone() if hasattr(clip, "clone") else clip
+    patched._pk_calibrator_patched=True
     layer_spec = parse_source_layer(key.meta.source_layer) if honor_key_layer else None
     override_ln: bool | None = (
-        key.meta.source_layer_norm if isinstance(layer_spec, (int, list)) else None
+        key.meta.source_layer_norm if layer_spec is not None else None
     )
 
     orig_tokenize = patched.tokenize

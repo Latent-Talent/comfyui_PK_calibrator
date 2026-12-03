@@ -1,4 +1,4 @@
-"""Optional frozen-encoder low-rank refinement of upstream ridge keys."""
+"""Optional frozen-encoder low-rank refinement of local ridge keys."""
 import argparse, json, sys, tempfile, random
 from pathlib import Path
 import torch
@@ -6,24 +6,22 @@ import torch.nn.functional as F
 
 def main():
     p=argparse.ArgumentParser(add_help=False)
-    p.add_argument("--upstream", required=True)
     p.add_argument("--rank", type=int, default=64)
     p.add_argument("--epochs", type=int, default=3)
     p.add_argument("--lr", type=float, default=1e-4)
     p.add_argument("--train-batch", type=int, default=256)
     p.add_argument("--fit-device", choices=["auto","cpu","cuda"], default="auto")
     cfg, argv=p.parse_known_args()
-    sys.path.insert(0,cfg.upstream)
     sys.argv=[sys.argv[0]]
-    from scripts import calibrate_comfy as upstream
-    from plato_keys.format import load_key, save_key
+    from pk_calibration import engine
+    from pk_calibration.format import load_key, save_key
     from safetensors.torch import save_file
-    args=upstream.parse_args(argv)
+    args=engine.parse_args(argv)
     device=("cuda" if torch.cuda.is_available() else "cpu") if cfg.fit_device=="auto" else cfg.fit_device
     dtype={"fp16":torch.float16,"bf16":torch.bfloat16,"fp32":torch.float32}[args.save_dtype]
     with tempfile.TemporaryDirectory(prefix="plato_residual_") as tmp:
-        original_stats=upstream.SufficientStats
-        original_fit=upstream._fit_multilayer_and_export
+        original_stats=engine.SufficientStats
+        original_fit=engine._fit_multilayer_and_export
         instances=[]
         class RecordingStats(original_stats):
             def __init__(self,*a,**kw):
@@ -111,9 +109,9 @@ def main():
             (out/f"{prefix}_lora_report.json").write_text(json.dumps(reports,indent=2),encoding="utf-8")
             summary["ridge_lora"]=key.meta.metrics
             return summary
-        upstream.SufficientStats=RecordingStats
-        upstream._fit_multilayer_and_export=fit
-        return upstream.main(argv)
+        engine.SufficientStats=RecordingStats
+        engine._fit_multilayer_and_export=fit
+        return engine.main(argv)
 
 if __name__=="__main__":
     raise SystemExit(main())

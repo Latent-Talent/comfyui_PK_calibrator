@@ -73,7 +73,6 @@ def config(data):
         raise ValueError("Choose either inline prompts or a prompt file.")
     n,v=runner.QUALITY.get(cfg["quality"],(cfg["num_prompts"],cfg["val_prompts"]))
     if not 0<v<=n//10: raise ValueError("Validation must be positive and no more than 10% of prompts.")
-    runner.upstream()
     return cfg,rows,selected
 
 def snapshot():

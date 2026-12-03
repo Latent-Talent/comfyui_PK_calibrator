@@ -23,6 +23,7 @@ from .apply import NORM_MATCH_MODES, NORM_MATCH_OFF, apply_conditioning, compare
 from .encode import encode_with_key, patch_clip_with_key
 from .format import PlatoKey, discover_keys, load_key, resolve_key_path
 from .math import compose_keys
+from .registry import TARGET_CHOICES, resolve_target
 
 CATEGORY = "conditioning/Plato Key Calibrator"
 NAMESPACE = "pk_calibrator"
@@ -54,7 +55,7 @@ class PlatoKeyLoad(io.ComfyNode):
         options = _available_key_names()
         return io.Schema(
             node_id=f"{NAMESPACE}.Load",
-            display_name="Load Plato Key",
+            display_name="Load Plato Key (Calibrator)",
             category=CATEGORY,
             description=(
                 "Loads a closed-form PlatoKey (.safetensors) cross-encoder alignment map from "
@@ -97,7 +98,7 @@ class PlatoKeyEncode(io.ComfyNode):
     def define_schema(cls) -> io.Schema:
         return io.Schema(
             node_id=f"{NAMESPACE}.Encode",
-            display_name="Plato Key Encode",
+            display_name="Plato Key Encode (Calibrator)",
             category=CATEGORY,
             description=(
                 "Encodes a prompt with the source CLIP/text encoder using the key's calibrated "
@@ -188,7 +189,7 @@ class PlatoKeyApply(io.ComfyNode):
     def define_schema(cls) -> io.Schema:
         return io.Schema(
             node_id=f"{NAMESPACE}.Apply",
-            display_name="Apply Plato Key",
+            display_name="Apply Plato Key (Calibrator)",
             category=CATEGORY,
             description=(
                 "Projects an existing CONDITIONING wire from a source text encoder's space into "
@@ -260,7 +261,7 @@ class PlatoKeyPatchCLIP(io.ComfyNode):
     def define_schema(cls) -> io.Schema:
         return io.Schema(
             node_id=f"{NAMESPACE}.PatchCLIP",
-            display_name="Patch CLIP (Plato Key)",
+            display_name="Patch CLIP (Plato Key) (Calibrator)",
             category=CATEGORY,
             description=(
                 "Clones a CLIP text encoder and wraps its tokenize/encode path with a PlatoKey so "
@@ -346,7 +347,7 @@ class PlatoKeyCompose(io.ComfyNode):
     def define_schema(cls) -> io.Schema:
         return io.Schema(
             node_id=f"{NAMESPACE}.Compose",
-            display_name="Compose Plato Keys (Hub)",
+            display_name="Compose Plato Keys (Hub) (Calibrator)",
             category=CATEGORY,
             description=(
                 "Analytically composes two PlatoKeys (A -> Hub and Hub -> B) into a single "
@@ -373,7 +374,7 @@ class PlatoKeyCompare(io.ComfyNode):
     def define_schema(cls) -> io.Schema:
         return io.Schema(
             node_id=f"{NAMESPACE}.Compare",
-            display_name="Compare Conditioning (Plato Key)",
+            display_name="Compare Conditioning (Plato Key) (Calibrator)",
             category=CATEGORY,
             description=(
                 "Diagnostic node: compares a PlatoKey-mapped CONDITIONING against a native target "
@@ -395,7 +396,41 @@ class PlatoKeyCompare(io.ComfyNode):
         return io.NodeOutput(report)
 
 
-NODES = [PlatoKeyLoad, PlatoKeyCompose, PlatoKeyPatchCLIP, PlatoKeyEncode, PlatoKeyApply, PlatoKeyCompare]
+
+class PKDirectPatchCLIP(io.ComfyNode):
+    @classmethod
+    def define_schema(cls) -> io.Schema:
+        options=_available_key_names()
+        return io.Schema(
+            node_id=f"{NAMESPACE}.PatchCLIPDirect",
+            display_name="Plato Key — Patch CLIP (Calibrator)",
+            category=CATEGORY,
+            description="Load a calibrated key and patch the source CLIP without loading the target encoder.",
+            inputs=[
+                io.Clip.Input("clip"),
+                io.Combo.Input("key_name",options=options,default=options[0]),
+                io.Combo.Input("target_architecture",options=list(TARGET_CHOICES),default="Auto",
+                               tooltip="Auto uses the key metadata; Generic permits experimental legacy layouts."),
+                io.Float.Input("contrast",default=1.0,min=0.0,max=3.0,step=0.05,advanced=True),
+                io.Float.Input("scale_multiplier",default=1.0,min=0.0,max=3.0,step=0.05,advanced=True),
+                io.Combo.Input("norm_match",options=list(NORM_MATCH_MODES),default=NORM_MATCH_OFF,advanced=True),
+            ],
+            outputs=[io.Clip.Output(display_name="clip"),io.String.Output(display_name="info")],
+        )
+
+    @classmethod
+    def fingerprint_inputs(cls, key_name, **kwargs):
+        return PlatoKeyLoad.fingerprint_inputs(key_name)
+
+    @classmethod
+    def execute(cls,clip,key_name,target_architecture="Auto",contrast=1.0,scale_multiplier=1.0,norm_match=NORM_MATCH_OFF):
+        key=_load_by_name(key_name)
+        target=resolve_target(key,target_architecture)
+        patched=patch_clip_with_key(clip,key,contrast=contrast,scale_multiplier=scale_multiplier,norm_match=norm_match)
+        return io.NodeOutput(patched,"Target: "+target+"\n"+key.summary())
+
+
+NODES = [PKDirectPatchCLIP, PlatoKeyLoad, PlatoKeyCompose, PlatoKeyPatchCLIP, PlatoKeyEncode, PlatoKeyApply, PlatoKeyCompare]
 
 
 class PlatoKeysExtension(ComfyExtension):

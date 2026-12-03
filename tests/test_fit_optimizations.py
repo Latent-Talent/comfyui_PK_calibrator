@@ -1,19 +1,16 @@
-"""CPU numerical parity tests. Set PLATO_UPSTREAM to your upstream checkout."""
+"""CPU numerical parity tests for the local engine."""
 import os
 from pathlib import Path
 import sys
 import unittest
 
-UPSTREAM=Path(os.environ.get("PLATO_UPSTREAM",str(Path(__file__).resolve().parents[2]/"ComfyUI-PlatoKeys")))
-if UPSTREAM.is_dir():
-    sys.path.insert(0,str(UPSTREAM))
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 try:
     import fit_optimizations as fit
 except ImportError:
     fit=None
 
-@unittest.skipIf(fit is None,"Install torch and upstream PlatoKeys or set PLATO_UPSTREAM.")
+@unittest.skipIf(fit is None,"Install torch and safetensors.")
 class FitOptimizationTests(unittest.TestCase):
     def test_reference_parity(self):
         ok,reason=fit.parity_check()

@@ -16,7 +16,7 @@
 | Processing | processing/datasets.py, scope.py, pipeline.py, processing_routes.py | Input loading, metadata discovery, rule matching, seeded subset and CPU operations |
 | LLM rewrite | processing/rewrite.py, rewrite_jobs.py, worker_reservation.py | Structured editing protocol, exclusive native-worker reservation, progress and save |
 | Prepare | processing/prepare.py, prepare_routes.py | Quotas, normalized deduplication, validation allocation |
-| Calibration | calibration_routes.py, web/prompt_calibrate.js, runner.py, prompt_mix.py, prepared_calibrate.py, lora_calibrate.py | Subprocess launch, upstream corpus adapters and low-rank refinement |
+| Calibration | calibration_routes.py, web/prompt_calibrate.js, runner.py, prompt_mix.py, prepared_calibrate.py, lora_calibrate.py | Subprocess launch, local corpus adapters and low-rank refinement |
 
 ## SQLite library
 
@@ -48,7 +48,7 @@ Use a SQLite-consistent backup of library.sqlite3. When copying files manually, 
 - CPU processing and preparation use worker threads. Scope preview has a separate lock and performs lightweight counts unless exact CPU counts are requested. Both CPU and LLM modes use the same filtering/sampling pipeline.
 - LLM rewriting reserves the native prompt worker at its get() boundary, before the next queued workflow. The reservation adapter is installed at custom-node initialization. It invokes the native CLIPLoader and TextGenerateV2 directly on the worker under inference mode; no synthetic workflow, node IDs, or workflow-history entry are created. The queue mutex is released during GPU work so normal workflow submission and inspection remain available. Job state exposes progress and bounded examples through the status route; a thread-scoped progress hook prevents stale workflow-node attribution. Native model management controls device placement.
 - LLM cancellation withdraws the pending reservation or signals interruption only for the matching active reservation, with cooperative checks between prompts. The interrupt flag is cleared before the worker resumes normal jobs. Every completed prompt is committed together with its durable status; incomplete datasets can be resumed or explicitly finalized.
-- Calibration uses a subprocess to isolate upstream scripts and encodes both source and target there. Prompt-mixing/prepared wrappers patch only the child process's corpus function; upstream source files are not modified. This path is not a shared in-process activation cache.
+- Calibration uses a subprocess to isolate local scripts and encodes both source and target there. Prompt-mixing/prepared wrappers patch only the child process's corpus function; all calibration code is maintained locally. This path is not a shared in-process activation cache.
 
 ## Internal HTTP routes
 
@@ -98,4 +98,4 @@ The rewrite_jobs and rewrite_items tables store a durable fixed input plan, conf
 
 Calibration routes: GET /calibrate/options, GET /calibrate/status, POST /calibrate/start, POST /calibrate/cancel. Calibration shares the native-worker reservation with rewrite. Its subprocess logs are streamed to a bounded modal log buffer and retained on disk. Prepared inputs are snapshotted before execution. The modal uses native HTML controls and responsive, locally defined CSS scoped to a shadow root. No UI framework or third-party stylesheets are loaded.
 
-calibration_launch.py unifies the subprocess entry points and passes the selected fitting method to the upstream exporter. fit_optimizations.py times stages and shares CPU FP64 solutions only when the inspected upstream math and runtime reference comparisons match. Intermediate paired weights are job-local and deleted. The original exporter and metrics remain authoritative.
+calibration_launch.py unifies the subprocess entry points and passes the selected fitting method to the local exporter. fit_optimizations.py times stages and shares CPU FP64 solutions only when the inspected reference math and runtime reference comparisons match. Intermediate paired weights are job-local and deleted. The original exporter and metrics remain authoritative.

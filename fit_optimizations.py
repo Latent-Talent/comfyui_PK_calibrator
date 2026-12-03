@@ -1,4 +1,4 @@
-"""CPU FP64 optimization: preserve upstream math, share paired solutions."""
+"""CPU FP64 optimization: preserve engine math, share paired solutions."""
 import inspect
 import math
 from pathlib import Path
@@ -7,7 +7,7 @@ import time
 from collections import defaultdict
 import torch
 import importlib
-pm=importlib.import_module("plato_keys.math")
+pm=importlib.import_module("pk_calibration.math")
 
 _EPS=getattr(pm,"_EPS",1e-12)
 REFERENCE_FINGERPRINTS={"fit_ridge":1822421982,"fit_procrustes":2163793006}
@@ -30,7 +30,7 @@ def key(st,mx,my,matrix,method,scale,alpha=None):
 
 
 def ridge_pair(stats,*,val_x=None,val_y=None):
-    # Identical upstream FP64 solve and alpha scoring; compute both scales
+    # Identical engine FP64 solve and alpha scoring; compute both scales
     # before casting weights to the original FP32 key representation.
     alpha=None
     alphas=(1e-5,3e-5,1e-4,3e-4,1e-3,3e-3,1e-2,3e-2,1e-1,3e-1,1.0,3.0)
@@ -102,10 +102,10 @@ def procrustes_pair(stats):
 
 
 def parity_check():
-    """Enable shared fitting only with the inspected upstream solver version."""
+    """Enable shared fitting only with the inspected engine solver version."""
     try:
         for name,expected in REFERENCE_FINGERPRINTS.items():
-            if fingerprint(getattr(pm,name))!=expected:return False,"upstream solver source changed"
+            if fingerprint(getattr(pm,name))!=expected:return False,"engine solver source changed"
         g=torch.Generator(device="cpu").manual_seed(12951)
         for dx,dy,rank in ((13,7,13),(7,13,7),(12,8,3)):
             x=torch.randn(96,rank,dtype=torch.float64,generator=g) @ torch.randn(rank,dx,dtype=torch.float64,generator=g)
@@ -147,11 +147,11 @@ class Timings:
                     timing_note="Nested timings overlap; do not sum them.")
 
 
-def install(upstream,methods,timings):
-    original_export=upstream._fit_multilayer_and_export
-    original_stats=upstream.SufficientStats
-    original_ridge=upstream.fit_ridge
-    original_proc=upstream.fit_procrustes
+def install(engine,methods,timings):
+    original_export=engine._fit_multilayer_and_export
+    original_stats=engine.SufficientStats
+    original_ridge=engine.fit_ridge
+    original_proc=engine.fit_procrustes
     selective="methods" in inspect.signature(original_export).parameters
     try:
         compatible=(original_ridge is pm.fit_ridge and original_proc is pm.fit_procrustes
@@ -161,24 +161,24 @@ def install(upstream,methods,timings):
     shared,reason=parity_check() if len(methods)==4 and selective and compatible else (False,"original solver path")
     timings.notes.update(requested_methods=list(methods),shared_solutions=shared,shared_solution_check=reason,selective_export=selective)
     print("[fit] "+("Shared FP64 solutions enabled." if shared else "Using original solvers: "+reason),flush=True)
-    if not selective:print("[fit] This upstream version cannot select methods; using its original exporter.",flush=True)
+    if not selective:print("[fit] This engine version cannot select methods; using its original exporter.",flush=True)
 
     class TimedStats(original_stats):
         def update(self,*args,**kwargs):
             return timings.timed("statistics_update",super().update,*args,**kwargs)
-    upstream.SufficientStats=TimedStats
+    engine.SufficientStats=TimedStats
     for attr,metric in (("gather_calibration_prompts","gather_prompts"),
                         ("_load_comfy_clip","load_encoder"),("_unload_comfy_clip","unload_encoder"),
                         ("evaluate_key","validation"),("save_key","save_key")):
-        original=getattr(upstream,attr,None)
+        original=getattr(engine,attr,None)
         if original is not None:
             def wrapper(*args,_fn=original,_metric=metric,**kwargs):
                 return timings.timed(_metric,_fn,*args,**kwargs)
-            setattr(upstream,attr,wrapper)
-    encode_orig=upstream._encode_comfy_batches
+            setattr(engine,attr,wrapper)
+    encode_orig=engine._encode_comfy_batches
     def encode(*args,**kwargs):
         return timings.timed("encode_"+str(kwargs.get("tag","unknown")),encode_orig,*args,**kwargs)
-    upstream._encode_comfy_batches=encode
+    engine._encode_comfy_batches=encode
 
     def export(stats_per_layer,*args,**kwargs):
         if selective:kwargs["methods"]=tuple(methods)
@@ -235,10 +235,10 @@ def install(upstream,methods,timings):
                     return timings.timed(family+"_reference_solve",orig,st,*a,**kw)
                 finally:
                     print(f"[fit layer] {name} {indices[id(st)]+1}/{len(stats_per_layer)} · {time.perf_counter()-start:.2f}s",flush=True)
-            upstream.fit_ridge=lambda st,*a,**kw:solve("ridge",st,a,kw)
-            upstream.fit_procrustes=lambda st,*a,**kw:solve("procrustes",st,a,kw)
+            engine.fit_ridge=lambda st,*a,**kw:solve("ridge",st,a,kw)
+            engine.fit_procrustes=lambda st,*a,**kw:solve("procrustes",st,a,kw)
             try:return timings.timed("fit_and_export",original_export,stats_per_layer,*args,**kwargs)
             finally:
-                upstream.fit_ridge=original_ridge
-                upstream.fit_procrustes=original_proc
-    upstream._fit_multilayer_and_export=export
+                engine.fit_ridge=original_ridge
+                engine.fit_procrustes=original_proc
+    engine._fit_multilayer_and_export=export

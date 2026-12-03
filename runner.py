@@ -1,4 +1,4 @@
-"""Shared calibration runner for ComfyUI; upstream files are never modified."""
+"""Run the locally maintained calibration engine in an isolated subprocess."""
 from __future__ import annotations
 import gc
 import json
@@ -43,14 +43,6 @@ def models():
 
 def choices():
     return sorted(models()) or [EMPTY]
-
-def upstream():
-    root = Path(__file__).resolve().parent.parent
-    preferred = root / "ComfyUI-PlatoKeys"
-    for candidate in [preferred, *sorted(root.iterdir())]:
-        if (candidate / "scripts/calibrate_comfy.py").is_file() and (candidate / "plato_keys/format.py").is_file():
-            return candidate
-    raise RuntimeError("Install Nynxz/ComfyUI-PlatoKeys in custom_nodes first.")
 
 def clip_types(auto=False):
     from comfy.sd import CLIPType
@@ -114,7 +106,7 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
         raise ValueError("Default Krea2 needs 12 source taps; use auto or a 12-element list.")
     if preset == "krea2" and concat_source_layers:
         raise ValueError("Krea2 normally needs independently projected layers, not concatenation.")
-    root = upstream()
+    root = Path(__file__).resolve().parent
     prefix = output_name.strip() or re.sub(r"[^A-Za-z0-9_.-]", "_", f"{src.stem}_to_{tgt.stem}_{preset}")
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,180}", prefix) or prefix in (".", ".."):
         raise ValueError("Use a safe output name, 1–180 characters.")
@@ -139,7 +131,7 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
                "--val-prompts", str(val_prompts), "--batch-size", str(batch_size),
                "--max-length", str(max_length), "--save-dtype", save_dtype,
                "--seed", str(seed), "--out-dir", str(export), "--prefix", prefix,
-               "--upstream", str(root), "--selected-method", method]
+               "--selected-method", method]
         if target_clip_type != "auto":
             cmd += ["--target-clip-type", target_clip_type]
         if sl:

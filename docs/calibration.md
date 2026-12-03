@@ -10,11 +10,11 @@ Open Dataset Manager → **Calibrate**. It runs independently of workflows. The 
 
 - **Source:** replacement encoder, such as a larger compatible Qwen checkpoint.
 - **Target:** original encoder for the diffusion model whose conditioning representation is expected.
-- **Preset:** krea2 or moss_image. These govern architecture-specific calibration in upstream PlatoKeys.
+- **Preset:** krea2 or moss_image. These govern architecture-specific calibration in local calibration engine.
 - **Source CLIP type:** appropriate ComfyUI loader for the replacement model.
 - **Target CLIP type:** auto to use the architecture default, or specify a compatible type.
 
-Source and target must differ. The runner validates loader types against the installed ComfyUI. Quantization support depends on the native loader and upstream calibration compatibility.
+Source and target must differ. The runner validates loader types against the installed ComfyUI. Quantization support depends on the native loader and local calibration compatibility.
 
 For a first Krea 2 test, choose qwen_image for a compatible Qwen source, krea2, auto target type, ridge and automatic layer selection. Use an appropriate original Krea 2 text encoder as target.
 
@@ -27,7 +27,7 @@ For a first Krea 2 test, choose qwen_image for a compatible Qwen source, krea2, 
 | extended | 10,000 | 500 |
 | custom | num_prompts | val_prompts |
 
-Validation is part of the total. Legacy upstream sampling can return fewer prompts than requested; the upstream validation count may be capped. Prepared datasets override the quality preset, num_prompts and val_prompts with the saved counts.
+Validation is part of the total. Legacy legacy corpus sampling can return fewer prompts than requested; the legacy validation count may be capped. Prepared datasets override the quality preset, num_prompts and val_prompts with the saved counts.
 
 ## Prompt inputs
 
@@ -35,17 +35,17 @@ Choose one of the following:
 
 | Input | Behavior |
 | --- | --- |
-| prompt_set = (none), no inline/file prompts | Upstream Hugging Face/domain corpus |
+| prompt_set = (none), no inline/file prompts | Built-in Hugging Face/domain corpus |
 | custom_prompts | One prompt per line |
 | prompts_file | Existing local TXT or JSONL file |
-| prompt_set: collected or processed set | Materialized snapshot passed to upstream legacy sampler |
+| prompt_set: collected or processed set | Materialized snapshot passed to local legacy sampler |
 | prompt_set: prepared set | Prepared snapshot path with fixed counts and split |
 
 Refresh prompt_set after creating or deleting sets. Do not combine a saved set with inline or file prompts.
 
-Legacy custom/file/saved-set inputs normally replace the Hugging Face portion of upstream sampling; built-in domain prompts remain included. Enable append_hf_prompts to prioritize domain and custom prompts and fill the remaining requested total with Hugging Face prompts. The target is the total budget, not an additional HF count. This option has no effect without custom/file prompts and is bypassed for prepared datasets.
+Legacy custom/file/saved-set inputs normally replace the Hugging Face portion of legacy corpus sampling; built-in domain prompts remain included. Enable append_hf_prompts to prioritize domain and custom prompts and fill the remaining requested total with Hugging Face prompts. The target is the total budget, not an additional HF count. This option has no effect without custom/file prompts and is bypassed for prepared datasets.
 
-Prepared calibration uses a subprocess wrapper that validates snapshot count, normalized uniqueness and validation-first ordering, substitutes the prepared corpus for the upstream gather function, and checks the validation count. This path is intended to use the exact selected corpus, with no automatic domain/HF additions. Upstream integration should be validated after upgrades. The Ridge LoRA residual fitting procedure additionally has token-level validation, distinct from independent held-out prompt or image evaluation.
+Prepared calibration uses a subprocess wrapper that validates snapshot count, normalized uniqueness and validation-first ordering, substitutes the prepared corpus for the local gather function, and checks the validation count. This path is intended to use the exact selected corpus, with no automatic domain/HF additions. Local integration should be validated after upgrades. The Ridge LoRA residual fitting procedure additionally has token-level validation, distinct from independent held-out prompt or image evaluation.
 
 ## Calibration settings
 
@@ -57,7 +57,7 @@ Prepared calibration uses a subprocess wrapper that validates snapshot count, no
 | quality | quick test | Prompt-count profile |
 | method | ridge | Key selected for typed output |
 | num_prompts | 2,000 | Custom total; 20–50,000 |
-| val_prompts | 150 | Custom validation count; 1–5,000, also subject to actual total and upstream cap |
+| val_prompts | 150 | Custom validation count; 1–5,000, also subject to actual total and validation cap |
 | batch_size | 1 | Encoding batch; 1–32; higher may use more memory |
 | max_length | 256 | Maximum encoding sequence length; 64–4,096 |
 | save_dtype | fp16 | fp16, bf16 or fp32 output tensors |
@@ -90,7 +90,7 @@ Calibration fits and exports the selected closed-form key only. All explicitly f
 | all | Export all standard methods; Ridge is the selected result |
 | ridge_lora | Ridge baseline plus trained low-rank residual merged into the ridge key |
 
-The exact implementation and normalization are defined by upstream PlatoKeys. Ridge LoRA freezes both encoders and fits a low-rank correction to the ridge projection. Its separately saved residual factors are not a conventional diffusion-model LoRA. Use the merged ridge_lora Plato Key with compatible upstream nodes.
+The exact implementation and normalization are defined by local calibration engine. Ridge LoRA freezes both encoders and fits a low-rank correction to the ridge projection. Its separately saved residual factors are not a conventional diffusion-model LoRA. Use the merged ridge_lora Plato Key with compatible Calibrator nodes.
 
 | Ridge LoRA setting | Default | Range |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ The **Calibration presets** section offers built-in Quick test, Production, Exte
 
 ## Execution and outputs
 
-The runner launches upstream calibration in a subprocess using the ComfyUI Python interpreter. It unloads cached models first, passes temporary directories through TMPDIR/TEMP/TMP, captures progress/logs and terminates the child on interruption. This is separate from the in-process LLM rewriting path.
+The runner launches local calibration in a subprocess using the ComfyUI Python interpreter. It unloads cached models first, passes temporary directories through TMPDIR/TEMP/TMP, captures progress/logs and terminates the child on interruption. This is separate from the in-process LLM rewriting path.
 
 Successful jobs publish a unique directory under models/plato_keys/<preset>/ with key files, metrics and calibration.log. Logs (including failed runs) are also retained under output/plato_calibration_logs/. Temporary scratch and staging directories are cleaned after the job. The Calibrate tab displays:
 
@@ -119,7 +119,7 @@ Successful jobs publish a unique directory under models/plato_keys/<preset>/ wit
 | key_files | All exported method paths |
 | calibration_log | Log file path |
 
-Use the resulting key in the compatible upstream PlatoKeys workflow. The residual factor file is separate from the returned key list. Keep the matching source checkpoint and target architecture when deploying a key.
+Use the resulting key in the compatible local calibration engine workflow. The residual factor file is separate from the returned key list. Keep the matching source checkpoint and target architecture when deploying a key.
 
 ## Recommended evaluation
 
@@ -127,8 +127,10 @@ Start with a small known dataset. Compare the baseline target encoder and the re
 
 [Back to Dataset Manager](dataset-manager.md) · [Troubleshooting](troubleshooting.md)
 
-Click Start calibration. The current workflow finishes first; the same worker reservation used by rewriting prevents any other Dataset Manager GPU job from running simultaneously. Progress, recent log lines, metrics and key paths appear in the modal; Cancel calibration is also visible in the sticky toolbar. Closing the modal leaves work running, and reopening restores the current job. Calibration is not resumable after a server restart; incomplete subprocess outputs are not published. Existing node-based workflows must remove the old calibration node. Use the upstream inference nodes to load/use the exported key.
+Click Start calibration. The current workflow finishes first; the same worker reservation used by rewriting prevents any other Dataset Manager GPU job from running simultaneously. Progress, recent log lines, metrics and key paths appear in the modal; Cancel calibration is also visible in the sticky toolbar. Closing the modal leaves work running, and reopening restores the current job. Calibration is not resumable after a server restart; incomplete subprocess outputs are not published. Existing node-based workflows must remove the old calibration node. Use the Calibrator inference nodes to load/use the exported key.
 
 ### Performance optimization
 
-Single-method runs use the original FP64 solver and avoid unrequested fits. All methods can reuse the same FP64 solution for normalized and unnormalized variants, preserving the upstream candidate order, scores, scaling, validation and export precision. Compatibility fingerprints and small CPU-reference parity tests gate this optimization; changed upstream functions fall back to their original solvers. Paired weights spill to temporary job-local storage instead of retaining extra large FP64 matrices. A performance JSON file records elapsed time, encoder loading/encoding/unloading, statistics updates, fitting and validation. Nested times overlap. The subprocess and cancellation design remain unchanged. GPU/Ozaki math, alternative alpha-search ordering and persistent caches are not enabled.
+Single-method runs use the original FP64 solver and avoid unrequested fits. All methods can reuse the same FP64 solution for normalized and unnormalized variants, preserving the upstream candidate order, scores, scaling, validation and export precision. Compatibility fingerprints and small CPU-reference parity tests gate this optimization; changed reference functions fall back to their original solvers. Paired weights spill to temporary job-local storage instead of retaining extra large FP64 matrices. A performance JSON file records elapsed time, encoder loading/encoding/unloading, statistics updates, fitting and validation. Nested times overlap. The subprocess and cancellation design remain unchanged. GPU/Ozaki math, alternative alpha-search ordering and persistent caches are not enabled.
+
+The Calibrator provides its own direct Patch CLIP node and composable inference nodes. The local engine retains the compatible safetensors format. No other custom-node checkout is needed.

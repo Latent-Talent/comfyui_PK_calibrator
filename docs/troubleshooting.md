@@ -4,7 +4,7 @@
 
 | Symptom | What to check |
 | --- | --- |
-| Modal missing | Restart ComfyUI, refresh browser, check server import errors, ensure recent V3-compatible ComfyUI and upstream PlatoKeys are installed. Remove obsolete standalone calibrator directories from custom_nodes. |
+| Modal missing | Restart ComfyUI, refresh browser, check server import errors, ensure recent V3-compatible ComfyUI is installed. Remove obsolete standalone calibrator directories from custom_nodes. |
 | Sidebar opens a panel | Current frontend supports onToggle. Older versions use a compatibility fallback; use the application menu if needed. |
 | Civitai API key appears blank | Saved keys are intentionally not returned to the browser. Check credential status and leave the field blank to reuse. |
 | Civitai HTTP error | Check API access/key, host, base model, supported sort/period and content permissions. No images are downloaded. |
@@ -40,7 +40,7 @@ cd ~/ComfyUI/custom_nodes/comfyui_PK_calibrator
 git pull
 ```
 
-Restart ComfyUI and refresh the browser. Check server logs if the extension does not import. The upstream repository has its own update process; update deliberately and verify compatibility with the calibrator.
+Restart ComfyUI and refresh the browser. Check server logs if the extension does not import. The calibration engine and inference nodes update together. No separate repository is required.
 
 ## Data recovery
 
@@ -50,6 +50,6 @@ Deleting a set does not remove other datasets or existing calibrated keys. A con
 
 ## Reporting an issue
 
-Provide the extension commit, ComfyUI and frontend versions, upstream PlatoKeys version, the failing operation and settings, the relevant console/log excerpt, and expected vs actual behavior. For model errors include the checkpoint type, CLIP type, device and available memory. For dataset errors include the source/provider, set counts, filters and selection mode. Remove API keys and private prompt content from shared reports. Use the repository's issue tracker if enabled.
+Provide the extension commit, ComfyUI and frontend versions, local calibration engine version, the failing operation and settings, the relevant console/log excerpt, and expected vs actual behavior. For model errors include the checkpoint type, CLIP type, device and available memory. For dataset errors include the source/provider, set counts, filters and selection mode. Remove API keys and private prompt content from shared reports. Use the repository's issue tracker if enabled.
 
 If a rewrite stops after an invalid response or interruption, open Process → Saved rewrite jobs and select Resume / retry failed. The named output contains committed results. Missing and fallback rows can be retried; successful rows are not regenerated. Use Finalize saved prompts only when intentionally accepting a partial dataset. Jobs from before durable checkpoint support cannot be recovered.

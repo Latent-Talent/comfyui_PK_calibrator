@@ -1,4 +1,4 @@
-"""Opt-in prompt mixing launcher; never edits the upstream installation."""
+"""Opt-in prompt mixing launcher; local calibration engine."""
 from __future__ import annotations
 
 import argparse
@@ -58,21 +58,13 @@ def mix_prompts(corpus, num_prompts=3000, *, prompts_file=None,
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--upstream", required=True)
-    parser.add_argument("--ridge-lora", action="store_true")
-    cfg, args = parser.parse_known_args(argv)
-    sys.path.insert(0, str(Path(cfg.upstream).resolve()))
-    from scripts import calibrate_comfy, prompt_corpus
+    """Compatibility entry point, now using the local launcher."""
+    from calibration_launch import main as launch
+    args=list(sys.argv[1:] if argv is None else argv)
+    ridge_lora="--ridge-lora" in args
+    args=[arg for arg in args if arg!="--ridge-lora"]
+    sys.argv=[sys.argv[0],"--selected-method","ridge_lora" if ridge_lora else "all","--mix-prompts",*args]
+    return launch()
 
-    # Patch only this subprocess's reference to the corpus collector.
-    calibrate_comfy.gather_calibration_prompts = partial(mix_prompts, prompt_corpus)
-    if cfg.ridge_lora:
-        from lora_calibrate import main as lora_main
-        sys.argv=[sys.argv[0],"--upstream",cfg.upstream,*args]
-        return lora_main()
-    return calibrate_comfy.main(args)
-
-
-if __name__ == "__main__":
+if __name__=="__main__":
     raise SystemExit(main())
