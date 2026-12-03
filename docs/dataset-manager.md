@@ -265,7 +265,7 @@ Choose CPU or GPU at the top of Process. CPU performs cleaning and sampling; GPU
 
 Open the Calibrate tab after Prepare. The former workflow calibration node has been removed. See [Calibration guide](calibration.md).
 
-The compact title, Close button and tabs remain pinned to the top of the modal. Active GPU job controls stay directly below the tabs in the same sticky navigation area. Review has collapsible dataset and metadata filter sections and a separately scrollable results window; Previous/Next and match/page counts stay above that window. New pages reset the result scroll position without moving the entire modal.
+The compact title, Close button and tabs remain outside the independently scrolling, clipped content area. Each tab retains its scroll position while switching tabs. Active GPU job controls stay directly below the tabs in the same sticky navigation area. Review has collapsible dataset and metadata filter sections and a separately scrollable results window; Previous/Next and match/page counts stay above that window. New pages reset the result scroll position without moving the entire modal.
 
 Civitai collection optionally accepts a Search term. Only actual positive-prompt text containing the literal phrase (case-insensitive, whitespace-normalized) is saved. Blank preserves the original collection behavior. The public images endpoint has no documented prompt-text query, so matching is done locally while walking its cursor feed. The selected model, ratings, sort and period still apply. Targeted collection uses a bounded scan of 200–1,000 pages depending on the target count; rare terms can return fewer results. The term is stored in dataset collection metadata, not as an API credential.
 

@@ -57,7 +57,8 @@ function openCollector() {
     d.className = "pk-prompt-collector";
     const style = el("style", "", shadow);
     style.textContent = `
-      .pk-prompt-collector{--pk-bg:var(--comfy-menu-bg,#242424);--pk-text:var(--input-text,#eee);--pk-input:var(--comfy-input-bg,#303030);--pk-border:var(--border-color,#555);--pk-muted:var(--descrip-text,#b6b6b6);--pk-primary:#246a9c;--pk-primary-hover:#2b7eb8;--pk-primary-text:#fff;--pk-focus:#64a9d8;--pk-panel:var(--comfy-input-bg,#303030);--pk-error:var(--error-text,#f08080);color-scheme:dark;background:var(--pk-bg);color:var(--pk-text);border:1px solid var(--pk-border);border-radius:12px;width:min(960px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:90vh;padding:clamp(10px,2vw,16px);box-sizing:border-box;font:14px/1.4 system-ui,sans-serif;overflow-y:auto;overflow-x:hidden;overflow-wrap:anywhere;scrollbar-gutter:stable;container-type:inline-size;margin:auto;}
+      .pk-prompt-collector{--pk-bg:var(--comfy-menu-bg,#242424);--pk-text:var(--input-text,#eee);--pk-input:var(--comfy-input-bg,#303030);--pk-border:var(--border-color,#555);--pk-muted:var(--descrip-text,#b6b6b6);--pk-primary:#246a9c;--pk-primary-hover:#2b7eb8;--pk-primary-text:#fff;--pk-focus:#64a9d8;--pk-panel:var(--comfy-input-bg,#303030);--pk-error:var(--error-text,#f08080);color-scheme:dark;background:var(--pk-bg);color:var(--pk-text);border:1px solid var(--pk-border);border-radius:12px;width:min(960px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:90vh;max-height:90dvh;padding:0;box-sizing:border-box;font:14px/1.4 system-ui,sans-serif;overflow:hidden;overflow-wrap:anywhere;container-type:inline-size;margin:auto;}
+      .pk-prompt-collector[open]{display:flex;flex-direction:column}
       .pk-prompt-collector::backdrop{background:rgba(0,0,0,.55)}
       .pk-prompt-collector[data-theme=light]{color-scheme:light;--pk-bg:var(--comfy-menu-bg,#fafafa);--pk-text:var(--input-text,#252525);--pk-input:var(--comfy-input-bg,#fff);--pk-border:var(--border-color,#c3c3c3);--pk-muted:var(--descrip-text,#595959);--pk-panel:var(--comfy-input-bg,#f2f2f2);--pk-error:var(--error-text,#a52424);--pk-focus:#246a9c}
       .pk-prompt-collector h2,.pk-prompt-collector h3{font-size:15px;line-height:1.3;font-weight:600;margin:0 0 8px}
@@ -154,10 +155,11 @@ function openCollector() {
       .pk-prompt-collector progress{display:block;width:100%;height:12px;max-width:100%;margin:6px 0;accent-color:var(--pk-primary);border:0}
       .pk-prompt-collector ul{max-height:155px;overflow:auto;margin:8px 0;padding-left:22px}
       .pk-prompt-collector hr{border:0;border-top:1px solid var(--border-color,#666);margin:18px 0}
-      .pk-prompt-collector .pk-modal-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px}
+      .pk-prompt-collector .pk-modal-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 3px}
       .pk-prompt-collector .pk-modal-header h2{font-size:16px;line-height:1.25;font-weight:600;margin:0}
       .pk-prompt-collector .pk-modal-header button{font-size:12px;padding:4px 8px;min-height:28px;flex:none}
-      .pk-prompt-collector .pk-navigation{position:sticky;top:0;z-index:3;background:var(--pk-bg);padding:0 0 6px;margin:0 0 4px}
+      .pk-prompt-collector .pk-navigation{flex:0 0 auto;background:var(--pk-bg);padding:4px clamp(10px,2vw,16px) 5px;margin:0;border-bottom:1px solid var(--pk-border)}
+      .pk-prompt-collector .pk-tab-content{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;padding:8px clamp(10px,2vw,16px) 12px}
       .pk-prompt-collector .pk-tabs{display:flex;gap:3px;border-bottom:1px solid var(--pk-border);margin:0;padding:0}
       .pk-prompt-collector .pk-job-strip{display:grid;gap:5px;padding:4px 0 0}
       .pk-prompt-collector .pk-job-strip:not(:has(.pk-rewrite-toolbar:not([hidden]))){display:none}
@@ -225,12 +227,15 @@ function openCollector() {
         button.type="button";button.id="pk-tab-"+name;button.setAttribute("role","tab");
         button.setAttribute("aria-controls","pk-panel-"+name);
     }
-    // Keep the title, tabs and active job controls together in the sticky header.
+    // Keep navigation and active job controls outside the clipped scrolling body.
     const jobs=el("div","",navigation);jobs.className="pk-job-strip";
     const rewriteToolbar=el("div","",jobs);rewriteToolbar.className="pk-rewrite-toolbar";rewriteToolbar.hidden=true;
     const calibrationToolbar=el("div","",jobs);calibrationToolbar.className="pk-rewrite-toolbar";calibrationToolbar.hidden=true;
+    const content=el("div","",d);content.className="pk-tab-content";
+    const scrollPositions=Object.create(null);
+    let displayedTab=null;
     for(const name of tabNames){
-        const panel=panels[name]=el("section","",d);
+        const panel=panels[name]=el("section","",content);
         panel.id="pk-panel-"+name;panel.setAttribute("role","tabpanel");
         panel.setAttribute("aria-labelledby","pk-tab-"+name);panel.hidden=true;
     }
@@ -245,6 +250,8 @@ function openCollector() {
     tip(buttons.calibrate,"Fit and export Plato Keys without a workflow node.");
     tip(buttons.review,"Browse saved prompts, including incomplete rewrite results, without editing them.");
     function tab(which,focus=false){
+        if(displayedTab!==null)scrollPositions[displayedTab]=content.scrollTop;
+        displayedTab=which;
         session.activeTab=which;
         for(const name of tabNames){
             const active=name===which;
@@ -252,7 +259,8 @@ function openCollector() {
             buttons[name].setAttribute("aria-selected",String(active));
             buttons[name].tabIndex=active?0:-1;
         }
-        if(focus)buttons[which].focus();
+        content.scrollTop=scrollPositions[which]||0;
+        if(focus)buttons[which].focus({preventScroll:true});
         if(which==="process")processor.refresh();
         if(which==="prepare")preparer.refresh();
         if(which==="review")reviewer.refresh();
