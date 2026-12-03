@@ -6,7 +6,7 @@ export function createUpdater(parent,{el,request}){
     const check=el("button","Check",box);check.setAttribute("aria-label","Check Dataset Manager updates");
     check.title="Check for the latest official Dataset Manager commit.";
     const update=el("button","Update",box);update.classList.add("pk-update-install");update.hidden=true;
-    const restart=el("button","Restart ComfyUI",box);restart.classList.add("pk-update-install");restart.hidden=true;
+    const restart=el("button","Restart",box);restart.classList.add("pk-update-install");restart.setAttribute("aria-label","Restart ComfyUI");restart.hidden=true;
     let state=null,busy=false,closed=false,timer=null;
     function render(s){
         state=s;
@@ -21,6 +21,7 @@ export function createUpdater(parent,{el,request}){
         update.disabled=busy||!s.can_update;
         update.title=s.can_update?"Install the official fast-forward update. Restart ComfyUI afterward.":detail;
         restart.hidden=s.status!=="restart_required";restart.disabled=busy;
+        restart.style.display=restart.hidden?"none":"inline-flex";
         restart.title="Restart the ComfyUI server after saving workflows and finishing queued work.";
         check.hidden=s.status==="restart_required";
         check.disabled=busy;

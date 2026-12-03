@@ -6,7 +6,7 @@ import { createReview } from "./prompt_review.js";
 import { createCalibrate } from "./prompt_calibrate.js";
 import { help, tip, fieldTip } from "./setting_help.js";
 import {installModalInteraction} from "./modal_interaction.js";
-import {createUpdater} from "./extension_updater.js";
+import {createUpdater} from "./extension_updater.js?v=2";
 
 const root = "/pk_calibrator";
 let dialog = null;
