@@ -3,7 +3,7 @@ import asyncio
 from aiohttp import web
 from server import PromptServer
 from .processing.pipeline import PRESETS
-from .processing.scope import discover,select_scope,scoped_process,scoped_rewrite
+from .processing.scope import discover,select_scope,scoped_process
 from .processing.datasets import load, save
 
 routes = PromptServer.instance.routes

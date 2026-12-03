@@ -111,7 +111,7 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
         clear.disabled=locked||!session.filters.length;
         rules.querySelectorAll("input,select,button").forEach(i=>i.disabled=locked);
     }
-    function filterChanged(){onFilterChange?.();schedule();}
+    function filterChanged(){wordTags?.invalidate();onFilterChange?.();schedule();}
     clear.onclick=()=>{session.filters=[];drawRules();filterChanged();};
     add.onclick=()=>{if(available.length){session.filters.push({field:available[0].field,operator:review?"exists":"equals",value:""});drawRules();filterChanged();}};
     function schedule(discover=false,exact=false){

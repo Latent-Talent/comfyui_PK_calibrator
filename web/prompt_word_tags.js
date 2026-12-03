@@ -66,7 +66,7 @@ export function createWordTags(parent,{el,field,session,onChange,onSearch}){
     };
     input.onkeydown=e=>{
         const list=items.filter(item=>!session.wordTags.some(t=>t.word===item.word));
-        if(e.key==="Escape"){suggestions.hidden=true;return;}
+        if(e.key==="Escape"&&!suggestions.hidden){e.preventDefault();e.stopPropagation();suggestions.hidden=true;return;}
         if(!list.length||locked)return;
         if(e.key==="ArrowDown"||e.key==="ArrowUp"){
             e.preventDefault();active=e.key==="ArrowDown"?Math.min(active+1,list.length-1):Math.max(active-1,0);
