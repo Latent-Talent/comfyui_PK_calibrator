@@ -97,7 +97,7 @@ def finish(job,status,message,**changes):
             status="error"
             message="Could not update job status; committed prompts remain in SQLite. Restart ComfyUI to recover."
     with guard:
-        job["state"].update(status=status,message=message,**changes)
+        job["state"].update(status=status,message=message,cancel_requested=False,**changes)
         job["rows"]=None
         job["cfg"]=None
 
@@ -331,11 +331,18 @@ async def finalize_route(request):
 
 @routes.post("/pk_calibrator/rewrite/cancel")
 async def cancel_route(request):
+    try:
+        data=await request.json() if request.can_read_body else {}
+        if not isinstance(data,dict): raise ValueError("Invalid cancellation request.")
+    except (ValueError,TypeError):
+        return web.json_response({"error":"Invalid cancellation request."},status=400)
     with guard:
         job=active
         if not job or job["state"]["status"] in TERMINAL|{"saving"}: return web.json_response(snapshot())
-        job["cancel"].set(); update(job,message="Pause requested.")
         ident=job["state"]["id"]
+        if data.get("id") is not None and data["id"]!=ident:
+            return web.json_response({"error":"The active rewrite changed. Refresh its status."},status=409)
+        job["cancel"].set(); update(job,message="Pause requested.",cancel_requested=True)
     if reservation is not None and reservation.cancel(ident)=="pending":
         await asyncio.to_thread(finish,job,"cancelled","Paused; saved prompts are retained." if job["mode"]=="save" else "Preview cancelled.")
     return web.json_response(snapshot())

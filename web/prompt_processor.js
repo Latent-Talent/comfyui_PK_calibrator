@@ -8,7 +8,7 @@ const session = {
               min_words:1,max_words:0,target:0,threshold:0.85,seed:42},
 };
 
-export function createProcessPanel(panel, {el, field, request, onLibraryChanged}) {
+export function createProcessPanel(panel, {el, field, request, onLibraryChanged, rewriteToolbar}) {
     el("p", "Merge, clean and analyze prompt sets without changing the originals.", panel);
     const header = el("div", "", panel); header.className = "pk-head";
     el("h3", "Input sets", header);
@@ -49,6 +49,7 @@ export function createProcessPanel(panel, {el, field, request, onLibraryChanged}
     const actions = el("div", "", panel); actions.className="pk-actions";
     const analyze = el("button","Analyze / preview",actions);
     const save = el("button","Process and save",actions);
+    const stop = el("button","Pause processing",actions);stop.className="pk-rewrite-stop";stop.type="button";stop.hidden=true;stop.disabled=true;
     const status = el("p","",panel); status.setAttribute("role","status");
     const report = el("pre","",panel);
     report.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto";
@@ -63,7 +64,7 @@ export function createProcessPanel(panel, {el, field, request, onLibraryChanged}
         save.title=enabled?"Rewrite the selected prompts using the native LLM and save a new set.":help["Process and save"];
         scope.schedule();
     }
-    const rewrite=createRewrite(rewriteHost,{el,field,request,onMode:enabled=>updateMode(enabled),onActive(active){
+    const rewrite=createRewrite(rewriteHost,{el,field,request,stop,rewriteToolbar,onMode:enabled=>updateMode(enabled),onActive(active){
         llmBusy=active;analyze.disabled=save.disabled=busy||llmBusy;
         scope.setLocked(busy||llmBusy);
         for(const c of [preset,output,file,clearImport,reload,...Object.values(toggles),...Object.values(numbers),...sets.querySelectorAll("input")])c.disabled=llmBusy;

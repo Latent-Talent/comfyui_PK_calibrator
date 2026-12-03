@@ -1,7 +1,7 @@
 import {fieldTip,tip} from "./setting_help.js";
 const session={enabled:false,model:"",clip_type:"qwen_image",device:"default",instruction:"",
     max_tokens:"512",temperature:"0.5",seed:"42",preview_count:"5",previous_count:"0",mtp:"auto",failure:"skip",retries:"2"};
-export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode}){
+export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode,stop,rewriteToolbar}){
     const box=el("fieldset","",parent);
     box.style.cssText="margin:16px 0;padding:12px;border:1px solid var(--border-color,#666);border-radius:6px";
     el("legend","LLM prompt modification",box);
@@ -38,15 +38,18 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode})
     fieldTip(failure,"Skip the failed prompt and continue, pause the job, or save a flagged original as a fallback. Resume retries failed rows and never repeats successful ones.");
     const hint=el("p","",details),progress=el("progress","",details);progress.max=1;progress.value=0;
     const status=el("p","",details);status.setAttribute("role","status");
-    const cancel=el("button","Pause / cancel processing",details);cancel.disabled=true;
-    tip(cancel,"Pause the current rewrite. Every committed result is retained; a preview is simply cancelled.");
+    const toolbarInfo=el("div","",rewriteToolbar);
+    const toolbarStatus=el("div","",toolbarInfo);toolbarStatus.setAttribute("role","status");
+    const toolbarProgress=el("progress","",toolbarInfo);toolbarProgress.max=1;toolbarProgress.value=0;
+    const cancel=el("button","Pause processing",rewriteToolbar);cancel.type="button";cancel.className="pk-rewrite-stop";cancel.disabled=true;
+    for(const button of [cancel,stop])tip(button,"Stop the current LLM rewrite and retain committed prompts. Preview results are not saved.");
     const examples=el("div","",details);examples.className="pk-scroll-list";examples.style.cssText="max-height:420px;overflow-y:auto;display:grid;gap:12px";
     const jobsBox=el("div","",box);jobsBox.hidden=true;
     el("h3","Saved rewrite jobs",jobsBox);
     const jobsNote=el("p","Resume uses the original input snapshot and settings, including rolling history. Finalize accepts only the prompts already saved.",jobsBox);
     const jobsList=el("div","",jobsBox);jobsList.className="pk-scroll-list";jobsList.style.cssText="max-height:240px;overflow-y:auto;display:grid;gap:8px";
     const jobsError=el("p","",jobsBox);jobsError.setAttribute("role","status");
-    let active=false,starting=false,loading=false,closed=false,polling=false,version=0,lastSaved=null,timer,externalDisabled=false,lastJobs="",lastJobsRead=0;
+    let active=false,starting=false,loading=false,closed=false,polling=false,version=0,lastSaved=null,timer,externalDisabled=false,lastJobs="",lastJobsRead=0,cancelling=false,currentState={status:"idle"};
     const controls=[enabled,model,type,device,instruction,mtp,failure,reload,...Object.values(numbers)];
     function remember(){
         Object.assign(session,{enabled:enabled.checked,model:model.value||session.model,clip_type:type.value||session.clip_type,
@@ -77,11 +80,19 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode})
         details.hidden=!enabled.checked&&!active;
     }
     function render(s){
+        currentState=s;
         const running=["queued","running","saving"].includes(s.status);
         if(running&&!enabled.checked){enabled.checked=true;session.enabled=true;onMode?.(true);}
         lock(running);
-        cancel.disabled=!running||s.status==="saving";
-        cancel.textContent=s.mode==="save"?"Pause processing":"Cancel preview";
+        const stopping=cancelling||s.cancel_requested===true;
+        rewriteToolbar.hidden=!running;
+        stop.hidden=!running;
+        for(const button of [cancel,stop]){
+            button.disabled=!running||stopping||s.status==="saving";
+            button.textContent=s.status==="saving"?"Finalizing…":stopping?"Stopping…":s.mode==="save"?"Pause processing":"Cancel preview";
+        }
+        toolbarStatus.textContent=(s.mode==="save"?"LLM rewrite":"LLM preview")+" · "+(s.done||0)+"/"+(s.total||0)+(s.mode==="save"?" · "+(s.saved_count||0)+" saved":"")+" · "+(stopping?"Stopping…":s.message||s.status);
+        toolbarProgress.max=Math.max(1,s.total||0);toolbarProgress.value=s.done||0;
         progress.max=Math.max(1,s.total||0);progress.value=s.done||0;
         status.textContent=s.status==="idle"?"Ready":s.status+" · "+(s.done||0)+"/"+(s.total||0)+" · "+(s.changed||0)+" changed · "+(s.failed||0)+" failed · "+(s.message||"");
         if(s.mode==="save")status.textContent+=" · "+(s.saved_count||0)+" saved · "+(s.pending||0)+" pending · "+(s.kept||0)+" fallback";
@@ -142,7 +153,7 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode})
         }catch(e){if(!closed){jobsBox.hidden=false;jobsError.textContent=e.message;}}
     }
     async function poll(){
-        if(closed||starting||polling)return;
+        if(closed||starting||polling||cancelling)return;
         polling=true;const epoch=version;
         try{const s=await request("/rewrite/status");if(!closed&&!starting&&epoch===version){render(s);await loadJobs();}}
         catch(e){if(!closed&&!starting&&epoch===version)hint.textContent="Status unavailable: "+e.message;}
@@ -162,7 +173,21 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode})
         }catch(e){if(!closed){lock(false);hint.textContent="Rewrite not started: "+e.message;}}
         finally{starting=false;}
     }
-    cancel.onclick=async()=>{try{render(await request("/rewrite/cancel",{}));await loadJobs(true);}catch(e){hint.textContent=e.message;}};
+    async function cancelCurrent(){
+        if(cancelling||!["queued","running"].includes(currentState.status)||currentState.cancel_requested)return;
+        cancelling=true;version++;
+        const id=currentState.id;
+        render(currentState);
+        try{
+            const state=await request("/rewrite/cancel",{id});
+            cancelling=false;
+            if(!closed){render(state);await loadJobs(true);}
+        }catch(e){
+            cancelling=false;
+            if(!closed){render(currentState);hint.textContent="Stop failed: "+e.message;toolbarStatus.textContent=hint.textContent;}
+        }
+    }
+    cancel.onclick=stop.onclick=cancelCurrent;
     remember();if(enabled.checked)loadModels();
     timer=setInterval(poll,1000);poll();
     return {enabled:()=>enabled.checked,run,setDisabled(value){externalDisabled=value;lock(active);},close(){closed=true;clearInterval(timer);}};

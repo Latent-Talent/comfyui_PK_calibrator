@@ -79,7 +79,13 @@ function openCollector() {
       .pk-prompt-collector progress{width:100%;height:16px}
       .pk-prompt-collector ul{max-height:155px;overflow:auto;margin:8px 0;padding-left:22px}
       .pk-prompt-collector hr{border:0;border-top:1px solid var(--border-color,#666);margin:18px 0}
-      .pk-prompt-collector .pk-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border-color,#666);margin:12px 0 16px;position:sticky;top:0;background:var(--comfy-menu-bg,#242424);z-index:2;padding-top:5px}
+      .pk-prompt-collector .pk-sticky-top{position:sticky;top:0;background:var(--comfy-menu-bg,#242424);z-index:3;padding-bottom:6px}
+      .pk-prompt-collector .pk-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border-color,#666);margin:12px 0 6px;padding-top:5px}
+      .pk-prompt-collector .pk-rewrite-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:8px;border:1px solid var(--border-color,#666);border-radius:6px}
+      .pk-prompt-collector .pk-rewrite-toolbar progress{display:block;height:8px;margin-top:5px}
+      .pk-prompt-collector button.pk-rewrite-stop{border-color:var(--error-text,#d77);color:var(--error-text,#f08080);font-weight:600;white-space:normal}
+      @container (max-width:360px){.pk-prompt-collector .pk-rewrite-toolbar{grid-template-columns:minmax(0,1fr)}}
+
       .pk-prompt-collector .pk-tabs button{border:1px solid transparent;border-radius:6px 6px 0 0;background:transparent;flex:1 1 0;padding:10px 4px;white-space:normal;overflow-wrap:anywhere;margin-bottom:-1px;opacity:.72}
       .pk-prompt-collector .pk-tabs button[aria-selected=true]{background:var(--comfy-input-bg,#343434);border-color:var(--border-color,#666);border-bottom:2px solid var(--input-text,#eee);opacity:1;font-weight:600}
       .pk-prompt-collector .pk-tabs button:hover{opacity:1}
@@ -88,7 +94,8 @@ function openCollector() {
     const header = el("div", "", d); header.className = "pk-head";
     el("h2", "Plato Keys — Dataset Manager", header);
     const close = el("button", "Close", header); close.onclick = () => d.close();
-    const tabs = el("div", "", d); tabs.className = "pk-tabs";
+    const sticky=el("div","",d);sticky.className="pk-sticky-top";
+    const tabs = el("div", "", sticky); tabs.className = "pk-tabs";
     tabs.setAttribute("role","tablist"); tabs.setAttribute("aria-label","Dataset Manager");
     const buttons={}, panels={}, tabNames=["collect","process","prepare"];
     for(const name of tabNames){
@@ -96,6 +103,7 @@ function openCollector() {
         button.type="button";button.id="pk-tab-"+name;button.setAttribute("role","tab");
         button.setAttribute("aria-controls","pk-panel-"+name);
     }
+    const rewriteToolbar=el("div","",sticky);rewriteToolbar.className="pk-rewrite-toolbar";rewriteToolbar.hidden=true;
     for(const name of tabNames){
         const panel=panels[name]=el("section","",d);
         panel.id="pk-panel-"+name;panel.setAttribute("role","tabpanel");
@@ -105,7 +113,7 @@ function openCollector() {
     tip(buttons.process, "Clean, deduplicate and analyze saved prompts without modifying originals.");
     tip(buttons.prepare, "Select a reproducible calibration-ready dataset with a fixed validation split.");
     const collectPanel=panels.collect, processPanel=panels.process;
-    const processor=createProcessPanel(processPanel,{el,field,request,onLibraryChanged:()=>loadSets()});
+    const processor=createProcessPanel(processPanel,{el,field,request,rewriteToolbar,onLibraryChanged:()=>loadSets()});
     const preparer=createPreparePanel(panels.prepare,{el,field,request});
     function tab(which,focus=false){
         session.activeTab=which;
