@@ -33,7 +33,7 @@ function el(tag, text, parent) {
     if (text) node.textContent = text;
     if (parent) parent.append(node);
     if (tag === "button" || tag === "legend") tip(node, help[text]);
-    if(tag==="button"){node.type="button";if(!/^(Collect and save|Import and save|Process and save|Prepare dataset|Start calibration|Rewrite and save|Resume \/ retry failed)$/.test(text||""))node.classList.add("secondary","outline");}
+    if(tag==="button"){node.type="button";if(!/^(Collect and save|Import and save|Process and save|Prepare dataset|Start calibration|Rewrite and save|Resume \/ retry failed)$/.test(text||""))node.classList.add("pk-secondary");}
     return node;
 }
 
@@ -53,14 +53,18 @@ function openCollector() {
     if (dialog?.open) return;
     const modalHost=el("div","",document.body);
     const shadow=modalHost.attachShadow({mode:"open"});
-    const css=el("link","",shadow);css.rel="stylesheet";css.href=new URL("./vendor/pico.conditional.min.css",import.meta.url).href;
     const d = dialog = el("dialog", "", shadow);
-    d.className = "pk-prompt-collector pico";
+    d.className = "pk-prompt-collector";
     const style = el("style", "", shadow);
     style.textContent = `
-      .pk-prompt-collector{--pico-font-size:14px;--pico-spacing:.7rem;--pico-border-radius:.45rem;--pico-form-element-spacing-vertical:.55rem;--pico-form-element-spacing-horizontal:.7rem;--pico-typography-spacing-vertical:.7rem;background:var(--comfy-menu-bg,var(--pico-background-color,#242424));color:var(--input-text,var(--pico-color,#eee));border:1px solid var(--border-color,var(--pico-muted-border-color,#666));border-radius:12px;width:min(960px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:90vh;padding:clamp(10px,2vw,16px);box-sizing:border-box;font:14px system-ui;overflow-y:auto;overflow-x:hidden;overflow-wrap:anywhere;scrollbar-gutter:stable;container-type:inline-size;margin:auto;}
+      .pk-prompt-collector{--pk-bg:var(--comfy-menu-bg,#242424);--pk-text:var(--input-text,#eee);--pk-input:var(--comfy-input-bg,#303030);--pk-border:var(--border-color,#555);--pk-muted:var(--descrip-text,#b6b6b6);--pk-primary:#246a9c;--pk-primary-hover:#2b7eb8;--pk-primary-text:#fff;--pk-focus:#64a9d8;--pk-panel:var(--comfy-input-bg,#303030);--pk-error:var(--error-text,#f08080);color-scheme:dark;background:var(--pk-bg);color:var(--pk-text);border:1px solid var(--pk-border);border-radius:12px;width:min(960px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:90vh;padding:clamp(10px,2vw,16px);box-sizing:border-box;font:14px/1.4 system-ui,sans-serif;overflow-y:auto;overflow-x:hidden;overflow-wrap:anywhere;scrollbar-gutter:stable;container-type:inline-size;margin:auto;}
       .pk-prompt-collector::backdrop{background:rgba(0,0,0,.55)}
-      .pk-prompt-collector h2,.pk-prompt-collector h3{margin:0 0 12px}
+      .pk-prompt-collector[data-theme=light]{color-scheme:light;--pk-bg:var(--comfy-menu-bg,#fafafa);--pk-text:var(--input-text,#252525);--pk-input:var(--comfy-input-bg,#fff);--pk-border:var(--border-color,#c3c3c3);--pk-muted:var(--descrip-text,#595959);--pk-panel:var(--comfy-input-bg,#f2f2f2);--pk-error:var(--error-text,#a52424);--pk-focus:#246a9c}
+      .pk-prompt-collector h2,.pk-prompt-collector h3{font-size:15px;line-height:1.3;font-weight:600;margin:0 0 8px}
+      .pk-prompt-collector h4{font-size:14px;line-height:1.3;margin:8px 0;font-weight:600}
+      .pk-prompt-collector :is(header,section,article,nav){display:block;margin:0;padding:0}
+      .pk-prompt-collector summary{cursor:pointer;font-weight:500;font-size:13px}
+      .pk-prompt-collector small{font-size:12px;color:var(--pk-muted)}
       .pk-prompt-collector *, .pk-prompt-collector *::before,.pk-prompt-collector *::after{box-sizing:border-box;min-width:0;max-width:100%}
       .pk-prompt-collector fieldset{min-inline-size:0;margin-inline:0;width:100%}
       .pk-prompt-collector .pk-head,.pk-prompt-collector .pk-actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
@@ -83,7 +87,7 @@ function openCollector() {
       .pk-prompt-collector .pk-filter-value{grid-area:value}
       .pk-prompt-collector .pk-filter-row :is(select,input){margin:0;font-size:13px}
       .pk-prompt-collector .pk-filter-row datalist{display:none!important}
-      .pk-prompt-collector button.pk-filter-remove{grid-area:remove;width:32px;min-width:32px;max-width:32px;height:32px;min-height:32px;max-height:32px;display:grid;place-items:center;justify-self:end;margin:0;padding:0;font-size:19px;font-weight:400;line-height:1;background:transparent;border:1px solid var(--pico-muted-border-color,var(--border-color,#666));color:var(--pico-muted-color,var(--input-text,#ddd));border-radius:5px}
+      .pk-prompt-collector button.pk-filter-remove{grid-area:remove;width:32px;min-width:32px;max-width:32px;height:32px;min-height:32px;max-height:32px;display:grid;place-items:center;justify-self:end;margin:0;padding:0;font-size:19px;font-weight:400;line-height:1;background:transparent;border:1px solid var(--pk-border,var(--border-color,#666));color:var(--pk-muted,var(--input-text,#ddd));border-radius:5px}
       .pk-prompt-collector button.pk-filter-remove:not(:disabled):hover{color:var(--error-text,#e77);border-color:var(--error-text,#e77)}
       .pk-prompt-collector .pk-filter-heading h3{font-size:14px;margin:0}
       .pk-prompt-collector .pk-filter-heading button{font-size:12px;padding:5px 8px}
@@ -94,30 +98,40 @@ function openCollector() {
       @container (max-width:280px){.pk-prompt-collector .pk-set-row{grid-template-columns:minmax(0,1fr)}}
       .pk-prompt-collector .pk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:12px}
       .pk-prompt-collector label{display:flex;flex-direction:column;gap:5px}
-      .pk-prompt-collector :is(input,select,textarea,button){font-size:14px;min-width:0;margin-bottom:0}
-      .pk-prompt-collector button{width:auto;line-height:1.3}
-      .pk-prompt-collector :is(input,select,textarea):not([type=checkbox]):not([type=radio]){background-color:var(--comfy-input-bg,var(--pico-form-element-background-color));color:inherit}
-      .pk-prompt-collector fieldset{padding:14px;margin-block:0 14px;border:1px solid var(--pico-muted-border-color);border-radius:8px}
+      .pk-prompt-collector :is(input,select,textarea,button){font:inherit;min-width:0;margin:0;color:inherit}
+      .pk-prompt-collector button{width:auto;min-height:30px;line-height:1.3;padding:6px 10px;border:1px solid var(--pk-primary);border-radius:5px;background:var(--pk-primary);color:var(--pk-primary-text);white-space:normal;overflow-wrap:anywhere}
+      .pk-prompt-collector button:not(:disabled):hover{background:var(--pk-primary-hover)}
+      .pk-prompt-collector button.pk-secondary{background:var(--pk-input);border-color:var(--pk-border);color:var(--pk-text)}
+      .pk-prompt-collector button.pk-secondary:not(:disabled):hover{background:var(--pk-panel);border-color:var(--pk-focus)}
+      .pk-prompt-collector :is(input:not([type=checkbox]):not([type=radio]),select,textarea){padding:6px 8px;border:1px solid var(--pk-border);border-radius:5px;background:var(--pk-input);color:var(--pk-text);min-height:32px;line-height:1.3}
+      .pk-prompt-collector input[type=file]{font-size:12px;padding:5px}
+      .pk-prompt-collector input[type=file]::file-selector-button{font:inherit;color:inherit;background:var(--pk-panel);border:1px solid var(--pk-border);border-radius:4px;padding:4px 7px;margin-right:8px;cursor:pointer}
+      .pk-prompt-collector textarea{resize:vertical;min-height:64px}
+      .pk-prompt-collector :is(input[type=checkbox],input[type=radio]){width:15px;height:15px;flex:none;accent-color:var(--pk-primary)}
+      .pk-prompt-collector ::placeholder{color:var(--pk-muted);opacity:.85}
+      .pk-prompt-collector select option{background:var(--pk-input);color:var(--pk-text)}
+      .pk-prompt-collector :is(input,select,textarea):disabled{opacity:.6;cursor:default}
+      .pk-prompt-collector fieldset{padding:14px;margin-block:0 14px;border:1px solid var(--pk-border);border-radius:8px}
       .pk-prompt-collector :is(label,.pk-grid,.pk-actions,details){margin-block-end:10px}
       .pk-prompt-collector .pk-grid label,.pk-prompt-collector .pk-scroll-list label{margin-block-end:0}
       .pk-prompt-collector label>span{font-weight:500}
       .pk-prompt-collector :is(pre,article){max-inline-size:100%;overflow-wrap:anywhere}
-      .pk-prompt-collector pre{background:var(--pico-code-background-color);padding:10px;border-radius:6px;font-size:12px}
+      .pk-prompt-collector pre{background:var(--pk-panel);padding:10px;border-radius:6px;font-size:12px}
       .pk-prompt-collector input[type=checkbox]{margin:0;vertical-align:middle}
       .pk-prompt-collector legend{font-weight:600;padding-inline:5px}
       .pk-prompt-collector :is(h2,h3){color:inherit}
       .pk-prompt-collector section{margin-bottom:0}
-      .pk-prompt-collector :is(button,input,select,textarea):focus-visible{outline:2px solid var(--pico-primary);outline-offset:2px}
+      .pk-prompt-collector :is(button,input,select,textarea,summary):focus-visible{outline:2px solid var(--pk-focus);outline-offset:2px}
       .pk-prompt-collector button{cursor:pointer}.pk-prompt-collector button:disabled{opacity:.45;cursor:default}
       .pk-prompt-collector p{line-height:1.45;margin:10px 0}
-      .pk-prompt-collector progress{width:100%;height:16px}
+      .pk-prompt-collector progress{display:block;width:100%;height:12px;max-width:100%;margin:6px 0;accent-color:var(--pk-primary);border:0}
       .pk-prompt-collector ul{max-height:155px;overflow:auto;margin:8px 0;padding-left:22px}
       .pk-prompt-collector hr{border:0;border-top:1px solid var(--border-color,#666);margin:18px 0}
       .pk-prompt-collector .pk-modal-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px}
       .pk-prompt-collector .pk-modal-header h2{font-size:16px;line-height:1.25;font-weight:600;margin:0}
       .pk-prompt-collector .pk-modal-header button{font-size:12px;padding:4px 8px;min-height:28px;flex:none}
       .pk-prompt-collector .pk-tabs{display:flex;gap:3px;border-bottom:1px solid var(--border-color,#666);margin:0 0 10px;padding:0}
-      .pk-prompt-collector .pk-job-strip{position:sticky;top:0;background:var(--comfy-menu-bg,var(--pico-background-color));z-index:3;display:grid;gap:5px;padding:4px 0 6px}
+      .pk-prompt-collector .pk-job-strip{position:sticky;top:0;background:var(--comfy-menu-bg,var(--pk-bg));z-index:3;display:grid;gap:5px;padding:4px 0 6px}
       .pk-prompt-collector .pk-job-strip:not(:has(.pk-rewrite-toolbar:not([hidden]))){display:none}
       .pk-prompt-collector .pk-job-strip .pk-rewrite-toolbar{font-size:12px;padding:5px 8px}
       .pk-prompt-collector .pk-job-strip button{font-size:12px;padding:5px 8px}
@@ -127,10 +141,10 @@ function openCollector() {
       @container (max-width:360px){.pk-prompt-collector .pk-rewrite-toolbar{grid-template-columns:minmax(0,1fr)}}
 
       .pk-prompt-collector .pk-tabs button{border:1px solid transparent;border-radius:5px 5px 0 0;background:transparent;flex:1 1 0;padding:5px 4px;min-height:30px;font-size:12px;line-height:1.25;white-space:normal;overflow-wrap:anywhere;margin-bottom:-1px;opacity:.72}
-      .pk-prompt-collector .pk-tabs button[aria-selected=true]{background:var(--pico-primary-background);color:var(--pico-primary-inverse);border-color:var(--pico-primary-border);opacity:1;font-weight:600}
+      .pk-prompt-collector .pk-tabs button[aria-selected=true]{background:var(--pk-primary);color:var(--pk-primary-text);border-color:var(--pk-primary);opacity:1;font-weight:600}
       .pk-prompt-collector .pk-tabs button:not([aria-selected=true]){color:inherit}
       @container (max-width:340px){.pk-prompt-collector .pk-tabs{flex-wrap:wrap}.pk-prompt-collector .pk-tabs button{flex:1 1 28%}}
-      .pk-prompt-collector .pk-review-controls{margin:0 0 8px;padding:8px 10px;border:1px solid var(--pico-muted-border-color);border-radius:7px}
+      .pk-prompt-collector .pk-review-controls{margin:0 0 8px;padding:8px 10px;border:1px solid var(--pk-border);border-radius:7px}
       .pk-prompt-collector .pk-review-controls>summary{font-size:13px;font-weight:600;margin:0;cursor:pointer;overflow-wrap:anywhere}
       .pk-prompt-collector .pk-review-controls[open]>summary{margin-bottom:8px}
       .pk-prompt-collector .pk-review-controls .pk-head h3{font-size:14px;margin:0}
@@ -138,13 +152,13 @@ function openCollector() {
       .pk-prompt-collector .pk-review-sets{max-height:clamp(72px,19vh,150px);overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;display:grid;gap:4px;align-content:start;padding:4px 2px}
       .pk-prompt-collector .pk-review-sets label{margin:0;font-size:13px;flex-direction:row;align-items:center}
       .pk-prompt-collector .pk-review-sets label>span{font-weight:400}
-      .pk-prompt-collector .pk-review-browser{border:1px solid var(--pico-muted-border-color);border-radius:8px;overflow:hidden}
-      .pk-prompt-collector .pk-review-pager{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:7px 9px;background:var(--comfy-menu-bg,var(--pico-background-color));border-bottom:1px solid var(--pico-muted-border-color)}
+      .pk-prompt-collector .pk-review-browser{border:1px solid var(--pk-border);border-radius:8px;overflow:hidden}
+      .pk-prompt-collector .pk-review-pager{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:7px 9px;background:var(--comfy-menu-bg,var(--pk-bg));border-bottom:1px solid var(--pk-border)}
       .pk-prompt-collector .pk-review-pager button{font-size:12px;min-height:30px;padding:5px 10px;white-space:normal}
       .pk-prompt-collector .pk-review-page{font-size:12px;text-align:center;line-height:1.35;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
       .pk-prompt-collector .pk-review-results{height:clamp(140px,46vh,520px);overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-gutter:stable;display:grid;align-content:start;gap:8px;padding:9px}
-      .pk-prompt-collector .pk-review-results:focus-visible{outline:2px solid var(--pico-primary);outline-offset:-2px}
-      .pk-prompt-collector .pk-review-card{margin:0;padding:10px;border:1px solid var(--pico-muted-border-color);border-radius:6px;box-shadow:none;background:var(--pico-card-background-color,var(--comfy-menu-bg))}
+      .pk-prompt-collector .pk-review-results:focus-visible{outline:2px solid var(--pk-focus);outline-offset:-2px}
+      .pk-prompt-collector .pk-review-card{margin:0;padding:10px;border:1px solid var(--pk-border);border-radius:6px;box-shadow:none;background:var(--pk-panel,var(--comfy-menu-bg))}
       .pk-prompt-collector .pk-review-card .pk-head{gap:5px}
       .pk-prompt-collector .pk-review-card .pk-review-meta{font-size:12px;opacity:.78;margin:6px 0}
       .pk-prompt-collector .pk-review-card .pk-review-text{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;margin:6px 0 8px}
@@ -152,16 +166,23 @@ function openCollector() {
       .pk-prompt-collector .pk-review-card details>summary{font-size:12px}
       @container (max-width:280px){.pk-prompt-collector .pk-review-pager{grid-template-columns:1fr 1fr}.pk-prompt-collector .pk-review-page{grid-row:1;grid-column:1/-1}}
       @media (max-height:550px){.pk-prompt-collector .pk-review-results{height:clamp(100px,36vh,240px)}}
-      .pk-prompt-collector .pk-tabs button:hover{opacity:1}
+      .pk-prompt-collector .pk-tabs button:not([aria-selected=true]):not(:disabled):hover{opacity:1;background:var(--pk-input)}
+      .pk-prompt-collector .pk-tabs button[aria-selected=true]:not(:disabled):hover{opacity:1;background:var(--pk-primary-hover)}
+      .pk-prompt-collector button.pk-filter-remove:not(:disabled):hover{background:transparent}
+      .pk-prompt-collector button.pk-rewrite-stop:not(:disabled):hover{background:transparent;border-color:var(--pk-error);color:var(--pk-error)}
       .pk-prompt-collector [hidden]{display:none!important}
     `;
-    const color=getComputedStyle(d).backgroundColor.match(/[\d.]+/g);
-    if(color&&color.length>=3){const [r,g,b]=color.map(Number);d.dataset.theme=(r*.299+g*.587+b*.114)>140?"light":"dark";}
+    // Resolve the actual ComfyUI theme before applying native-control styling.
+    const probe=el("span","",shadow);
+    probe.style.cssText="position:absolute;visibility:hidden;pointer-events:none;background-color:var(--comfy-menu-bg,var(--bg-color,transparent))";
+    const color=getComputedStyle(probe).backgroundColor.match(/[\\d.]+/g);
+    probe.remove();
+    if(color&&color.length>=3&&(color.length<4||Number(color[3])>0)){const [r,g,b]=color.map(Number);d.dataset.theme=(r*.299+g*.587+b*.114)>140?"light":"dark";}
     else d.dataset.theme=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
     d.setAttribute("aria-label","Plato Keys Dataset Manager");
     const header = el("header", "", d); header.className = "pk-modal-header";
     el("h2", "Plato Keys — Dataset Manager", header);
-    const close = el("button", "Close", header); close.className="secondary outline";close.onclick = () => d.close();
+    const close = el("button", "Close", header); close.className="pk-secondary";close.onclick = () => d.close();
     const tabs = el("div", "", d); tabs.className = "pk-tabs";
     tabs.setAttribute("role","tablist"); tabs.setAttribute("aria-label","Dataset Manager");
     const buttons={}, panels={}, tabNames=["collect","process","review","prepare","calibrate"];

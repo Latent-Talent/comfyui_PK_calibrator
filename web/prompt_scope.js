@@ -93,7 +93,7 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
                 row.classList.toggle("pk-filter-no-value",hidden);
             }
             syncValue();
-            const remove=el("button","×",row);remove.classList.add("pk-filter-remove","secondary","outline");remove.type="button";remove.setAttribute("aria-label","Remove filter");
+            const remove=el("button","×",row);remove.classList.add("pk-filter-remove","pk-secondary");remove.type="button";remove.setAttribute("aria-label","Remove filter");
             tip(key,info?info.present+" prompts have this field; "+info.missing+" are missing.":"This field is not present in the current inputs; the filter remains active.");
             tip(op,rating?"Match the exact stored rating, exclude it from rated records, or select rated/unrated records. Combined ratings are distinct values.":"Case-insensitive text comparison, numeric comparison, or field presence. Missing values never match comparisons.");
             tip(value,rating?"Select a named rating. Counts refer to the selected input sets. Combined labels preserve the original recorded classification.":"Enter a value or choose a suggestion when available.");

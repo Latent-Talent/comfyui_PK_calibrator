@@ -12,7 +12,7 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode,s
     const type=field(grid,"CLIP type","select",""),device=field(grid,"Device","select","");
     const instruction=field(details,"Modification instruction","textarea",session.instruction);
     instruction.rows=4;instruction.maxLength=12000;instruction.placeholder="Add an accessory to each person's outfit. Preserve everything else.";
-    instruction.style.cssText="width:100%;box-sizing:border-box;resize:vertical;font:inherit;color:inherit;background:var(--comfy-input-bg,#343434);border:1px solid var(--border-color,#666);border-radius:5px;padding:8px";
+    instruction.style.cssText="width:100%;box-sizing:border-box;resize:vertical;font:inherit;color:inherit;background:var(--pk-input);border:1px solid var(--pk-border);border-radius:5px;padding:8px";
     const numbers={};
     for(const [k,title,min,max,step,description] of [
         ["max_tokens","Max output tokens",32,8192,1,"Maximum generated tokens per prompt, including JSON. Increase for long prompts."],

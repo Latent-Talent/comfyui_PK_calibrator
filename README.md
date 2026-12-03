@@ -79,6 +79,6 @@ LLM save jobs checkpoint successful prompts individually. Automatic retries use 
 
 Process now has independent CPU and GPU modes: GPU rewrite receives the filtered selection directly without CPU cleaning. Review provides read-only filtered browsing, text search, sorting, pagination and metadata, including committed rows of incomplete rewrite sets.
 
-The modal uses locally bundled [Pico CSS 2.1.1](https://picocss.com/) (MIT), isolated in a shadow root so ComfyUI and unrelated extensions retain their own styles. Calibration and rewrite share one exclusive worker reservation. No synthetic workflow is submitted.
+The modal uses native HTML controls and scoped CSS in a shadow root, following ComfyUI theme colors without any external UI framework. Calibration and rewrite share one exclusive worker reservation. No synthetic workflow is submitted.
 
 Calibration fits only the selected method (Ridge LoRA also exports its Ridge baseline); All exports all four standard keys. When the installed upstream solver matches the verified implementation, All shares FP64 decompositions and Ridge candidate scoring across paired variants after a runtime numerical parity test. Otherwise it uses original upstream solvers. Each run saves a performance JSON beside the key files. No GPU math precision changes or persistent activation caches are introduced.

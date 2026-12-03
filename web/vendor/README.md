@@ -1,1 +1,0 @@
-Pico CSS v2.1.1, conditional distribution, unmodified. Source: https://github.com/picocss/pico/tree/v2.1.1 . MIT license in PICO-LICENSE.md. Loaded locally in the modal shadow root; no runtime CDN or npm build is required.
