@@ -6,7 +6,7 @@ import { createReview } from "./prompt_review.js";
 import { createCalibrate } from "./prompt_calibrate.js";
 import { help, tip, fieldTip } from "./setting_help.js";
 import {installModalInteraction} from "./modal_interaction.js";
-import {createUpdater} from "./extension_updater.js?v=2";
+import {createUpdater} from "./extension_updater.js?v=3";
 
 const root = "/pk_calibrator";
 let dialog = null;
@@ -189,6 +189,7 @@ function openCollector() {
       .pk-prompt-collector .pk-modal-header button{font-size:12px;padding:4px 8px;min-height:28px;flex:none}
       .pk-prompt-collector .pk-modal-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap;flex:0 1 auto}
       .pk-prompt-collector .pk-update-controls{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap}
+      .pk-prompt-collector select.pk-update-branch{width:auto;max-width:160px;min-width:64px;min-height:28px;padding:4px 6px;font-size:12px;flex:none}
       .pk-prompt-collector .pk-update-status{font-size:11px;color:var(--pk-muted);overflow-wrap:anywhere;max-width:200px;line-height:1.25;cursor:help}
       .pk-prompt-collector .pk-update-status[data-state=available]{color:#77bd8a;font-weight:600}
       .pk-prompt-collector[data-theme=light] .pk-update-status[data-state=available]{color:#247c3b}

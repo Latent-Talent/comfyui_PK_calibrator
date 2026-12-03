@@ -21,8 +21,9 @@ restart_error=None
 log=logging.getLogger(__name__)
 try:
     running_commit=updater.head()
+    running_branch=updater.branch_name()
 except updater.UpdateError:
-    running_commit=None
+    running_commit=running_branch=None
 
 
 def response(data,status=200):
@@ -56,8 +57,11 @@ def active_work():
 
 
 def view(data):
-    return dict(data,can_update=data.get("status")=="available" and not gate.updating
-                and not gate.restart_required and not active_work())
+    idle=not gate.updating and not gate.restart_required and not active_work()
+    queue=PromptServer.instance.prompt_queue
+    workflow_idle=queue is not None and hasattr(queue,"get_tasks_remaining") and not queue.get_tasks_remaining()
+    return dict(data,can_update=data.get("status")=="available" and idle,
+                can_switch=bool(data.get("can_switch") and idle and workflow_idle))
 
 
 @routes.post("/pk_calibrator/update/check")
@@ -77,7 +81,7 @@ async def check(request):
         if not data.get("force") and cache and time.monotonic()-checked_at<300:
             return response(view(cache))
         try:
-            cache=await asyncio.to_thread(updater.check,running=running_commit)
+            cache=await asyncio.to_thread(updater.check,running=running_commit,running_branch=running_branch)
         except updater.UpdateError as exc:
             cache=dict(status="unavailable",message=str(exc))
         checked_at=time.monotonic()
@@ -86,27 +90,31 @@ async def check(request):
         return response(view(cache))
 
 
-async def perform(expected,latest):
+async def perform(expected,latest,source,target=None):
     global cache,checked_at
     try:
         async with lock:
             try:
-                installed=await asyncio.to_thread(updater.install,expected,latest)
+                if target:
+                    installed=await asyncio.to_thread(updater.switch_branch,expected,latest,source,target)
+                else:
+                    installed=await asyncio.to_thread(updater.install,expected,latest,branch=source)
             except updater.UpdateError as exc:
                 cache=None
                 # A failed/timed-out Git command may still have changed HEAD.
                 try:
                     current=await asyncio.to_thread(updater.head)
-                    if running_commit and current!=running_commit:
+                    branch=await asyncio.to_thread(updater.branch_name)
+                    if (running_commit and current!=running_commit) or (running_branch is not None and branch!=running_branch):
                         gate.restart_required=True
-                        cache=dict(status="restart_required",installed=current,running=running_commit,
-                                   latest=latest,message="Checkout changed. Restart ComfyUI after verifying the update manually.")
+                        cache=dict(status="restart_required",installed=current,running=running_commit,branch=branch,
+                                   latest=latest,message="Checkout changed. Restart ComfyUI after verifying the operation manually.")
                 except updater.UpdateError:
                     pass
                 return response(dict(error=str(exc),restart_required=gate.restart_required),409)
             gate.restart_required=True
-            cache=dict(status="restart_required",installed=installed,running=running_commit,
-                       latest=latest,message="Update installed. Restart ComfyUI to load the new version.")
+            cache=dict(status="restart_required",installed=installed,running=running_commit,branch=target or source,
+                       latest=latest,message="Branch switched. Restart ComfyUI." if target else "Update installed. Restart ComfyUI to load the new version.")
             checked_at=time.monotonic()
             return response(view(cache))
     finally:
@@ -132,7 +140,33 @@ async def install(request):
     # No awaits between admission check and setting the gate. Existing guarded
     # work cannot be in flight, and new work is refused until restart.
     gate.updating=True
-    task=asyncio.create_task(perform(data["installed"],data["latest"]))
+    task=asyncio.create_task(perform(data["installed"],data["latest"],cache["branch"]))
+    return await asyncio.shield(task)
+
+
+@routes.post("/pk_calibrator/update/switch")
+async def switch(request):
+    if not valid_request(request):
+        return response({"error":"Branch switches require same-origin JSON."},403)
+    try:
+        data=await request.json()
+        if not isinstance(data,dict) or data.get("confirm") is not True:
+            return response({"error":"Explicit branch switch confirmation is required."},400)
+    except (ValueError,TypeError):
+        return response({"error":"Invalid branch switch request."},400)
+    if gate.restart_required or gate.updating:
+        return response({"error":"Update already running or restart required."},409)
+    blocker=restart_blocker()
+    if blocker:
+        return response({"error":blocker},409)
+    target=data.get("target")
+    if (not isinstance(target,str) or not cache or not cache.get("can_switch")
+        or data.get("installed")!=cache.get("installed") or data.get("source")!=cache.get("branch")
+        or target==cache.get("branch") or target not in cache.get("branches",{})
+        or data.get("latest")!=cache["branches"][target]):
+        return response({"error":"Check the official branches again before switching."},409)
+    gate.updating=True
+    task=asyncio.create_task(perform(data["installed"],data["latest"],data["source"],target))
     return await asyncio.shield(task)
 
 

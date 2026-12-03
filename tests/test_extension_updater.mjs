@@ -9,7 +9,7 @@ function fixture(status){
     const calls=[];
     const el=(tag,text,parent)=>{
         const node={tag,textContent:text,parent,hidden:false,disabled:false,dataset:{},style:{},
-            classList:{add(){}},setAttribute(){}};
+            classList:{add(){}},setAttribute(){},replaceChildren(){}};
         nodes.push(node);
         return node;
     };
@@ -17,11 +17,12 @@ function fixture(status){
         calls.push([path,data]);
         if(path==="/update/check")return status;
         if(path==="/update/install")return {status:"restart_required"};
+        if(path==="/update/switch")return {status:"restart_required",branch:data.target};
         throw new Error("Unexpected request "+path);
     };
     const updater=createUpdater({}, {el,request});
     const button=name=>nodes.find(n=>n.tag==="button"&&n.textContent===name);
-    return {updater,button,calls};
+    return {updater,button,calls,branch:nodes.find(n=>n.tag==="select")};
 }
 
 test("restart-required check shows Restart and hides other actions",async()=>{
@@ -50,5 +51,19 @@ test("successful installation immediately replaces Update with Restart",async()=
         assert.equal(button("Update").hidden,true);
         assert.equal(button("Restart").hidden,false);
         assert.equal(button("Restart").disabled,false);
+    }finally{globalThis.confirm=original;updater.close();}
+});
+
+test("branch selector follows installed branch and confirms switch",async()=>{
+    const {updater,branch,button,calls}=fixture({status:"current",branch:"main",branches:{main:"a".repeat(40),experiment:"b".repeat(40)},can_switch:true,installed:"a".repeat(40)});
+    const original=globalThis.confirm;
+    try{
+        updater.start();await Promise.resolve();
+        assert.equal(branch.value,"main");assert.equal(branch.disabled,false);
+        globalThis.confirm=()=>false;branch.value="experiment";await branch.onchange();
+        assert.equal(branch.value,"main");assert.equal(calls.length,1);
+        globalThis.confirm=()=>true;branch.value="experiment";await branch.onchange();
+        assert.equal(calls.at(-1)[0],"/update/switch");assert.equal(branch.value,"experiment");
+        assert.equal(branch.disabled,true);assert.equal(button("Restart").hidden,false);
     }finally{globalThis.confirm=original;updater.close();}
 });

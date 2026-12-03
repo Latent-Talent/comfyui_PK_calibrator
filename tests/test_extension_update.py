@@ -78,6 +78,42 @@ class ExtensionUpdateTests(unittest.TestCase):
         self.git(self.local,"checkout","-b","experiment")
         self.assertEqual(update.check(self.local)["status"],"blocked")
 
+    def test_branch_switch_and_branch_specific_updates(self):
+        self.git(self.remote,"switch","-c","experiment")
+        self.commit(self.remote,"experiment one")
+        target=update.head(self.remote)
+        status=update.check(self.local)
+        self.assertEqual(status["branches"]["experiment"],target)
+        self.assertEqual(update.switch_branch(self.first,target,"main","experiment",self.local),target)
+        self.assertEqual(update.branch_name(self.local),"experiment")
+        self.assertEqual(update.check(self.local,running=self.first,running_branch="main")["status"],"restart_required")
+        self.commit(self.remote,"experiment two")
+        newer=update.head(self.remote)
+        self.assertEqual(update.check(self.local)["latest"],newer)
+        self.assertEqual(update.install(target,newer,self.local),newer)
+        self.assertEqual(update.switch_branch(newer,self.latest,"experiment","main",self.local),self.latest)
+        self.assertEqual(update.branch_name(self.local),"main")
+
+    def test_branch_switch_dirty_or_divergent_destination(self):
+        self.git(self.remote,"switch","-c","experiment")
+        self.commit(self.remote,"experiment one")
+        target=update.head(self.remote)
+        (self.local/"example.txt").write_text("dirty")
+        with self.assertRaises(update.UpdateError):
+            update.switch_branch(self.first,target,"main","experiment",self.local)
+        self.git(self.local,"restore","example.txt")
+        self.git(self.local,"switch","-c","experiment")
+        self.commit(self.local,"local-only")
+        self.git(self.local,"switch","main")
+        with self.assertRaises(update.UpdateError):
+            update.switch_branch(self.first,target,"main","experiment",self.local)
+        self.assertEqual(update.branch_name(self.local),"main")
+
+    def test_same_commit_branch_change_requires_restart(self):
+        self.git(self.remote,"branch","experiment",self.first)
+        update.switch_branch(self.first,self.first,"main","experiment",self.local)
+        self.assertEqual(update.check(self.local,running=self.first,running_branch="main")["status"],"restart_required")
+
     def test_changed_remote_requires_new_check(self):
         self.commit(self.remote,"three")
         with self.assertRaises(update.UpdateError):

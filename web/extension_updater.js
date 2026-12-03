@@ -5,11 +5,24 @@ export function createUpdater(parent,{el,request}){
     indicator.setAttribute("role","status");indicator.setAttribute("aria-live","polite");
     const check=el("button","Check",box);check.setAttribute("aria-label","Check Dataset Manager updates");
     check.title="Check for the latest official Dataset Manager commit.";
+    const branch=el("select","",box);branch.className="pk-update-branch";
+    branch.setAttribute("aria-label","Repository branch");
+    branch.title="Switch to an official repository branch. Restart required.";
+    branch.disabled=true;
+    const initial=el("option","Branch…",branch);initial.value="";
     const update=el("button","Update",box);update.classList.add("pk-update-install");update.hidden=true;
     const restart=el("button","Restart",box);restart.classList.add("pk-update-install");restart.setAttribute("aria-label","Restart ComfyUI");restart.hidden=true;
     let state=null,busy=false,closed=false,timer=null;
     function render(s){
         state=s;
+        const names=Object.keys(s.branches||{}).sort((a,b)=>a==="main"?-1:b==="main"?1:a.localeCompare(b));
+        if(s.branch&&!names.includes(s.branch))names.unshift(s.branch);
+        branch.replaceChildren();
+        for(const name of names){const option=el("option",name,branch);option.value=name;}
+        if(!names.length){const option=el("option","Branch…",branch);option.value="";}
+        branch.value=s.branch||"";
+        branch.disabled=busy||!s.can_switch||s.status==="restart_required"||names.length<2;
+        branch.title=s.can_switch?"Switch to an official branch (restart required).":s.message||"Branch switching unavailable.";
         indicator.dataset.state=s.status;
         indicator.textContent=({current:"Up to date",available:"Update available",
             restart_required:"Restart required",blocked:"Update blocked",unavailable:"Check failed"})[s.status]||s.message||"";
@@ -28,7 +41,7 @@ export function createUpdater(parent,{el,request}){
     }
     async function refresh(force=false){
         if(closed||busy||state?.status==="restart_required")return;
-        busy=true;check.disabled=true;update.disabled=true;
+        busy=true;check.disabled=true;update.disabled=true;branch.disabled=true;
         if(force||!state){indicator.textContent="Checking…";indicator.dataset.state="checking";}
         try{
             const s=await request("/update/check",{force});
@@ -42,7 +55,7 @@ export function createUpdater(parent,{el,request}){
         if(closed||busy||!state?.can_update||state.status!=="available")return;
         const s=state;
         if(!confirm("Update Dataset Manager to "+s.latest.slice(0,7)+"?\n\nLocal changes will not be overwritten. ComfyUI must be restarted after the update."))return;
-        busy=true;check.disabled=update.disabled=true;indicator.textContent="Updating…";indicator.dataset.state="updating";
+        busy=true;check.disabled=update.disabled=branch.disabled=true;indicator.textContent="Updating…";indicator.dataset.state="updating";
         try{
             const result=await request("/update/install",{confirm:true,installed:s.installed,latest:s.latest});
             if(!closed){busy=false;render(result);}
@@ -54,6 +67,28 @@ export function createUpdater(parent,{el,request}){
                 indicator.textContent="Update failed";
                 alert(e.message||"Update failed. Check again.");
                 // Resolve a possible completed checkout after a lost response.
+                queueMicrotask(()=>refresh(true));
+            }
+        }finally{busy=false;}
+    };
+    branch.onchange=async()=>{
+        const s=state,target=branch.value;
+        if(closed||busy||!s?.can_switch||!s.branches||!Object.hasOwn(s.branches,target)||target===s.branch){
+            if(s)branch.value=s.branch||"";
+            return;
+        }
+        if(!confirm("Switch Dataset Manager from "+s.branch+" to "+target+"?\n\nLocal changes will not be overwritten. Save workflows and finish queued work first. ComfyUI must restart after switching.")){
+            branch.value=s.branch;return;
+        }
+        busy=true;check.disabled=update.disabled=branch.disabled=true;
+        indicator.textContent="Switching…";indicator.dataset.state="updating";
+        try{
+            const result=await request("/update/switch",{confirm:true,installed:s.installed,source:s.branch,target,latest:s.branches[target]});
+            if(!closed){busy=false;render(result);}
+        }catch(e){
+            if(!closed){
+                busy=false;render(s);indicator.textContent="Switch failed";
+                alert(e.message||"Branch switch failed. Check again.");
                 queueMicrotask(()=>refresh(true));
             }
         }finally{busy=false;}
