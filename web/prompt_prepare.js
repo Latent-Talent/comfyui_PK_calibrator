@@ -1,16 +1,19 @@
 import { help, tip, fieldTip } from "./setting_help.js";
 import {createWordTags} from "./prompt_word_tags.js";
+import {allocate} from "./prepare_allocation.js";
 // Application-wide preparation settings persist in the open browser session.
-const session={weights:{},name:"",preset:"Balanced lengths",total:"2000",validation:"150",
+const session={weights:Object.create(null),preferences:null,name:"",preset:"Balanced lengths",total:"2000",validation:"150",
                seed:"42",min_words:"1",max_words:"0",ratings:31,include_unknown:true,balance:true,popular:false};
 
 export function createPreparePanel(panel,{el,field,request}){
     el("p","Build an immutable calibration snapshot from your collected or processed sets.",panel);
     const head=el("div","",panel);head.className="pk-head";
     el("h3","Source composition",head);
+    const reset=el("button","Reset proportional",head);reset.disabled=true;
     const refreshButton=el("button","Refresh",head);
-    const list=el("div","",panel);list.className="pk-scroll-list";list.style.cssText="display:grid;gap:6px;max-height:220px;overflow-y:auto";
-    el("p","Weights are relative. Duplicate prompts shared by sources are selected only once.",panel);
+    tip(reset,"Allocate according to filtered eligible source sizes. Shared prompts are verified by Preview coverage.");
+    const list=el("div","",panel);list.className="pk-scroll-list";list.classList.add("pk-prepare-sources");
+    el("p","Selected sources share the requested total. Adjust a slider to rebalance the others; duplicate prompts are used only once.",panel).className="pk-word-hint";
     const name=field(panel,"Prepared dataset name","input",session.name);name.maxLength=80;
     const preset=field(panel,"Preparation preset","select",session.preset,["Balanced lengths","Random sample","Popular + balanced","Custom"]);
     const grid=el("div","",panel);grid.className="pk-grid";
@@ -33,15 +36,18 @@ export function createPreparePanel(panel,{el,field,request}){
     const ratingRow=el("div","",ratingBox);ratingRow.style.cssText="display:flex;flex-wrap:wrap;gap:12px";
     const ratings=[["PG",1],["PG-13",2],["R",4],["X",8],["XXX",16]].map(([label,bit])=>[checkbox(ratingRow,label,Boolean(session.ratings&bit)),bit]);
     const wordTags=createWordTags(panel,{el,field,session,context:"rating- and length-filtered source pool",
-        onChange:()=>{clearPreview();scheduleWords();},onSearch:()=>scheduleWords()});
+        onChange:()=>{clearPreview();invalidateCapacity();scheduleWords();},onSearch:()=>scheduleWords()});
     const wordCoverage=el("p","",panel);wordCoverage.className="pk-word-hint";wordCoverage.setAttribute("role","status");
-    const composition=el("p","",panel);
+    const composition=el("p","",panel);composition.setAttribute("role","status");composition.className="pk-prepare-composition";
     const actions=el("div","",panel);actions.className="pk-actions";
     const preview=el("button","Preview coverage",actions),save=el("button","Prepare dataset",actions);
     const status=el("p","",panel);status.setAttribute("role","status");
     const report=el("pre","",panel);report.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto";
     let items=[],busy=false,opened=false,closed=false,wordTimer=null,wordRevision=0,wordRunning=false,wordPending=false;
     const fmt=n=>Number(n).toLocaleString();
+    const pct=(n,d)=>d?(100*n/d).toFixed(1)+"%":"0.0%";
+    const rowsByName=new Map();
+    let capacities=null,uniqueCapacity=0,plan=null,verified=null;
     function remember(){
         session.name=name.value;session.preset=preset.value;
         for(const [k,input] of Object.entries(numbers))session[k]=input.value;
@@ -50,8 +56,9 @@ export function createPreparePanel(panel,{el,field,request}){
     }
     function clearPreview(){
         report.textContent="";
-        status.textContent="";
+        status.textContent="";verified=null;
     }
+    function invalidateCapacity(){capacities=null;uniqueCapacity=0;plan=null;showComposition();}
     function poolPayload(){
         remember();
         return {sources:Object.entries(session.weights).map(([name,weight])=>({name,weight})),
@@ -69,7 +76,7 @@ export function createPreparePanel(panel,{el,field,request}){
         if(closed)return;
         if(reset){
             wordTags.invalidate();
-            wordCoverage.textContent="";
+            wordCoverage.textContent="";invalidateCapacity();
         }
         wordRevision++;wordPending=true;
         clearTimeout(wordTimer);
@@ -92,41 +99,108 @@ export function createPreparePanel(panel,{el,field,request}){
             const r=await request("/prepare/words",{...poolPayload(),word_query:wordTags.query()});
             if(closed||version!==wordRevision||busy)return;
             wordTags.update(r.word_search);
-            renderWordCoverage(r.word_filter);
+            capacities=r.eligible_by_set;uniqueCapacity=r.word_filter.after_unique;
+            renderWordCoverage(r.word_filter);showComposition();
         }catch(e){
             if(!closed&&version===wordRevision&&!busy){
-                wordTags.error(e.message);wordCoverage.textContent="";
+                wordTags.error(e.message);wordCoverage.textContent="";invalidateCapacity();
             }
         }finally{
             wordRunning=false;
             if(wordPending&&!closed&&!busy){clearTimeout(wordTimer);wordTimer=setTimeout(refreshWords,350);}
         }
     }
-    function showComposition(){
-        const weights=Object.entries(session.weights),sum=weights.reduce((a,[,v])=>a+v,0);
-        composition.textContent=sum?weights.map(([k,v])=>k+": "+(100*v/sum).toFixed(1)+"%").join(" · "):"Select source sets.";
+    function targetCount(){
+        const n=Number(numbers.total.value);
+        return numbers.total.value!==""&&numbers.total.checkValidity()&&Number.isInteger(n)?n:0;
     }
+    function showComposition(fixed=null){
+        const names=Object.keys(session.weights);
+        const total=targetCount();
+        const ready=!!capacities&&names.every(n=>Object.hasOwn(capacities,n))&&total>0&&names.length>0;
+        const cap=ready?Object.fromEntries(names.map(n=>[n,capacities[n]])):{};
+        const goal=ready?Math.min(total,uniqueCapacity):0;
+        plan=ready?allocate(goal,cap,session.preferences,fixed):null;
+        if(fixed&&plan)session.preferences={...plan};
+        const allocated=plan?Object.values(plan).reduce((a,b)=>a+b,0):0;
+        for(const [n,ui] of rowsByName){
+            const selected=Object.hasOwn(session.weights,n);
+            ui.cb.disabled=busy;ui.usage.hidden=!selected;
+            if(!selected)continue;
+            if(!plan){
+                ui.share.textContent="—";
+                ui.count.textContent=capacities?"Set a valid target.":"Checking eligible prompts…";
+                ui.slider.disabled=true;ui.slider.value="0";
+                ui.fill.style.width="0%";continue;
+            }
+            const count=plan[n],available=cap[n];
+            const other=names.reduce((sum,k)=>sum+(k===n?0:cap[k]),0);
+            const min=Math.max(0,allocated-other),max=Math.min(available,allocated);
+            ui.slider.min=String(min);ui.slider.max=String(max);ui.slider.value=String(count);
+            ui.slider.disabled=busy||min===max;
+            ui.slider.setAttribute("aria-valuetext",pct(count,total)+" of target, "+fmt(count)+" prompts");
+            const actual=verified?.selected?.[n];
+            ui.share.textContent=pct(count,total)+(actual!==undefined&&actual!==count?" → "+pct(actual,total):"");
+            ui.count.textContent=fmt(count)+" / "+fmt(available)+" eligible · "+pct(count,available)+" used"+
+                (actual!==undefined?" · verified "+fmt(actual):"");
+            ui.fill.style.width=pct(actual??count,available);
+        }
+        reset.disabled=busy||!ready||names.length<2;
+        if(!names.length)composition.textContent="Select source sets.";
+        else if(!total)composition.textContent="Enter a valid total prompt count.";
+        else if(!plan)composition.textContent="Checking filtered source capacities…";
+        else{
+            const actual=verified?.count;
+            composition.textContent=fmt(allocated)+" / "+fmt(total)+" allocated ("+pct(allocated,total)+") · "+
+                fmt(uniqueCapacity)+" unique available"+
+                (allocated<total?" · shortfall "+fmt(total-allocated):"")+
+                (actual!==undefined?" · verified "+fmt(actual)+" / "+fmt(total):" · estimated until preview");
+        }
+        preview.disabled=save.disabled=busy||!plan;
+    }
+    reset.onclick=()=>{session.preferences=null;clearPreview();showComposition();};
     function updateSets(data){
         if(closed)return;
         const prior=Object.keys(session.weights).sort().join("\0");
-        items=data.filter(x=>!x.incomplete);list.replaceChildren();
+        items=data.filter(x=>!x.incomplete);
+        list.replaceChildren();rowsByName.clear();
         const valid=new Set(items.map(x=>x.name));
         for(const k of Object.keys(session.weights))if(!valid.has(k))delete session.weights[k];
+        if(prior!==Object.keys(session.weights).sort().join("\0")){
+            session.preferences=null;clearPreview();scheduleWords(true);
+        }
         if(!items.length)el("p","Collect or process a set first.",list);
         for(const item of items){
-            const row=el("div","",list);row.className="pk-set-row";
-            const checked=Object.prototype.hasOwnProperty.call(session.weights,item.name);
-            const cb=checkbox(row,item.name+" — "+item.count.toLocaleString()+" prompts",checked);
-            fieldTip(cb,"Include this saved set in the candidate pool. Its relative weight determines its requested share.");
-            const weight=el("input","",row);weight.className="pk-weight";weight.type="number";weight.min=1;weight.max=100;weight.step=1;
-            weight.value=checked?String(session.weights[item.name]):"1";weight.style.width="76px";
-            weight.setAttribute("aria-label","Weight for "+item.name);weight.disabled=busy||!checked;cb.disabled=busy;
-            tip(weight,"Relative source weight (1–100). For example, weights 3 and 1 request 75% and 25%. Duplicate overlap or insufficient eligible prompts can prevent the quota from being met.");
-            cb.onchange=()=>{if(cb.checked)session.weights[item.name]=Number(weight.value)||1;else delete session.weights[item.name];weight.disabled=!cb.checked;showComposition();clearPreview();scheduleWords(true);};
-            weight.onchange=()=>{const v=Math.max(1,Math.min(100,Math.round(Number(weight.value)||1)));weight.value=String(v);if(cb.checked)session.weights[item.name]=v;showComposition();clearPreview();};
+            const row=el("div","",list);row.className="pk-prepare-source";
+            const checked=Object.hasOwn(session.weights,item.name);
+            const cb=checkbox(row,item.name+" — "+fmt(item.count)+" prompts",checked);
+            fieldTip(cb,"Include this source in the eligible pool. Selected sources display a capacity-aware allocation slider.");
+            const usage=el("div","",row);usage.className="pk-prepare-usage";usage.hidden=!checked;
+            const line=el("div","",usage);line.className="pk-prepare-share";
+            const share=el("strong","—",line);
+            const count=el("small","",line);
+            const slider=el("input","",usage);slider.type="range";slider.className="pk-prepare-slider";slider.step="1";slider.min="0";slider.max="1";slider.value="0";slider.disabled=true;
+            slider.setAttribute("aria-label","Contribution to target from "+item.name);
+            tip(slider,"Percentage of the target dataset, limited by available prompts and the other selected sources. Moving this slider proportionally rebalances the others.");
+            const track=el("div","",usage);track.className="pk-prepare-utilization";
+            const fill=el("div","",track);
+            rowsByName.set(item.name,{cb,usage,share,count,slider,fill});
+            cb.onchange=()=>{
+                if(cb.checked&&Object.keys(session.weights).length>=50){
+                    cb.checked=false;status.textContent="Select at most 50 source sets.";return;
+                }
+                if(cb.checked)session.weights[item.name]=1;else delete session.weights[item.name];
+                session.preferences=null;clearPreview();scheduleWords(true);
+            };
+            slider.oninput=()=>{
+                if(busy||!plan)return;
+                const requested=Number(slider.value);
+                // Hold the other current allocations in proportion while editing.
+                session.preferences={...plan};clearPreview();
+                showComposition({name:item.name,count:requested});
+            };
         }
         showComposition();
-        if(prior!==Object.keys(session.weights).sort().join("\0")){clearPreview();scheduleWords(true);}
     }
     async function refresh(){
         if(closed)return;opened=true;
@@ -135,7 +209,7 @@ export function createPreparePanel(panel,{el,field,request}){
     }
     refreshButton.onclick=refresh;
     const controls=[name,preset,...Object.values(numbers),...Object.values(toggles),...ratings.map(([input])=>input)];
-    for(const input of controls)input.addEventListener("input",remember);
+    for(const input of controls)input.addEventListener("input",()=>{remember();if(input!==name){clearPreview();showComposition();}});
     for(const input of [numbers.min_words,numbers.max_words,toggles.include_unknown,...ratings.map(([i])=>i)])
         input.addEventListener("input",()=>{clearPreview();scheduleWords(true);});
     for(const k of ["balance","popular"])toggles[k].addEventListener("change",()=>{preset.value="Custom";remember();});
@@ -144,7 +218,7 @@ export function createPreparePanel(panel,{el,field,request}){
             toggles.balance.checked=preset.value!=="Random sample";
             toggles.popular.checked=preset.value==="Popular + balanced";
         }
-        remember();
+        remember();clearPreview();showComposition();
     };
     function render(r){
         const lines=["Candidate memberships: "+r.candidate_memberships.toLocaleString(),
@@ -159,7 +233,7 @@ export function createPreparePanel(panel,{el,field,request}){
             "Mean words: "+r.after.mean_words,
             "Length distribution: "+Object.entries(r.after.length_bins).map(([k,v])=>k+": "+v).join(" | "),
             "Source types: "+JSON.stringify(r.after.sources),"Ratings: "+JSON.stringify(r.after.ratings),
-            r.shortfall?"Shortfall: "+r.shortfall+" — adjust tags, source weights or total before saving.":"",
+            r.shortfall?"Shortfall: "+r.shortfall+" — adjust tags, source allocations or total before saving.":"",
             "", "Lexical coverage only; semantic vectors and activation caching are not yet available."];
         report.textContent=lines.join("\n");
     }
@@ -167,28 +241,31 @@ export function createPreparePanel(panel,{el,field,request}){
         if(busy)return;
         remember();
         if(!Object.keys(session.weights).length){status.textContent="Select at least one source set.";return;}
+        if(!plan){status.textContent="Wait for eligible source counts or adjust filters.";return;}
+        if(commit&&Object.values(plan).reduce((a,b)=>a+b,0)!==targetCount()){status.textContent="Not enough eligible unique prompts. Adjust sources, filters or total.";return;}
         if(commit&&!name.value.trim()){status.textContent="Enter a prepared dataset name.";return;}
         if(!Object.values(numbers).every(i=>i.value!==""&&i.checkValidity())){status.textContent="Check numeric settings.";return;}
         if(Number(numbers.validation.value)>Math.floor(Number(numbers.total.value)/10)){status.textContent="Validation count must be no more than 10% of total.";return;}
         const data={name:name.value.trim(),sources:Object.entries(session.weights).map(([name,weight])=>({name,weight})),
             ...Object.fromEntries(Object.entries(numbers).map(([k,v])=>[k,Number(v.value)])),
-            ...Object.fromEntries(Object.entries(toggles).map(([k,v])=>[k,v.checked])),ratings:session.ratings,...wordTags.settings()};
+            ...Object.fromEntries(Object.entries(toggles).map(([k,v])=>[k,v.checked])),ratings:session.ratings,...wordTags.settings(),allocation:{...plan}};
         busy=true;wordRevision++;clearTimeout(wordTimer);wordTags.setLocked(true);
-        preview.disabled=save.disabled=refreshButton.disabled=true;
+        preview.disabled=save.disabled=refreshButton.disabled=reset.disabled=true;
         controls.forEach(i=>i.disabled=true);list.querySelectorAll("input").forEach(i=>i.disabled=true);
         status.textContent="Preparing local dataset…";
         try{
             const r=await request(commit?"/prepare/save":"/prepare/preview",data);
             if(closed)return;
-            render(r);renderWordCoverage(r.word_filter);
+            verified=r;render(r);renderWordCoverage(r.word_filter);
             status.textContent=commit?"Saved "+r.saved+". Refresh prompt_set on the calibrator to select it.":r.ready?"Preview ready. No dataset saved.":"Requested composition cannot be satisfied.";
             if(commit)await refresh();
         }catch(error){if(!closed)status.textContent=error.message;}
         finally{
             busy=false;
-            if(!closed){preview.disabled=save.disabled=refreshButton.disabled=false;controls.forEach(i=>i.disabled=false);wordTags.setLocked(false);updateSets(items);scheduleWords();}
+            if(!closed){refreshButton.disabled=false;controls.forEach(i=>i.disabled=false);wordTags.setLocked(false);updateSets(items);scheduleWords();}
         }
     }
     preview.onclick=()=>run(false);save.onclick=()=>run(true);
+    showComposition();
     return {refresh,updateSets,close(){closed=true;wordRevision++;clearTimeout(wordTimer);}};
 }
