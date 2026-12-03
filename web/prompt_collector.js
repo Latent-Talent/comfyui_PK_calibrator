@@ -315,11 +315,12 @@ function openCollector() {
             for (const set of data.sets) {
                 const row = el("li", "", list);
                 row.className="pk-set-row"; row.style.padding="5px 0";
-                const label = el("span", set.name + " — " + set.count.toLocaleString() + " prompts", row);
+                const label = el("span", set.name + " — " + set.count.toLocaleString() + " prompts"+(set.incomplete?" · "+set.rewrite_status+" ("+set.count+"/"+set.rewrite_total+" saved; resume in Process)":""), row);
                 label.style.cssText = "min-width:0;overflow-wrap:anywhere";
                 const remove = el("button", "Delete", row);
                 remove.type = "button";
-                remove.disabled = deletingSet;
+                remove.dataset.activeRewrite=String(["queued","running","saving"].includes(set.rewrite_status));
+                remove.disabled = deletingSet || remove.dataset.activeRewrite==="true";
                 remove.style.cssText = "flex-shrink:0;color:var(--error-text,#f08080)";
                 remove.setAttribute("aria-label", "Delete " + set.name);
                 tip(remove, "Delete this set and prompt texts not used by any other saved set. Shared prompts and other datasets remain intact.");
@@ -340,7 +341,7 @@ function openCollector() {
                         setStatus.textContent = "Delete failed: " + error.message;
                     } finally {
                         deletingSet = false;
-                        list.querySelectorAll("button").forEach(button => button.disabled = false);
+                        list.querySelectorAll("button").forEach(button => button.disabled = button.dataset.activeRewrite==="true");
                     }
                 };
             }

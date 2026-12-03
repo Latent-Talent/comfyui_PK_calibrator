@@ -171,7 +171,7 @@ This stage edits each surviving prompt using ComfyUI's native CLIPLoader and Tex
 | Preview prompts | 5; 1–20 | Number of survivors to rewrite in a preview |
 | Previous processed prompts | 0; 0–20 | Rolling history of successful rewrites, capped at 12,000 serialized characters |
 | MTP | auto | Native speculative decoding when supported; off or 2–5 also offered |
-| Invalid output | abort | Abort without saving or choose keep to retain the original on invalid output |
+| After retries fail | skip | Skip and continue, pause, or keep a flagged original; failed rows remain retryable |
 
 Thinking is disabled. Native chat templating is enabled. Sampling uses top-k 40, top-p 0.95, min-p 0.05, repetition penalty 1.05 and presence penalty 0. These are currently fixed internal settings.
 
@@ -203,11 +203,11 @@ The system message instructs the model to modify original_prompt only, treat the
 {"prompt":"A woman in a blue dress wearing a pearl necklace, standing in a garden."}
 ```
 
-If the edit does not apply, the model is instructed to return the original. Output JSON structure and length are validated, but semantic fidelity is not independently checked. History is reset for each job, and older entries are omitted to fit the character budget. It encourages variety but does not guarantee globally unique edits. Preview and save are separate generation runs.
+If the edit does not apply, the model is instructed to return the original. Output JSON structure and length are validated, but semantic fidelity is not independently checked. History is reset for new jobs and restored from successful outputs on continuation, and older entries are omitted to fit the character budget. It encourages variety but does not guarantee globally unique edits. Preview and save are separate generation runs.
 
 Changed rows record rewrite provenance and a hash of the pre-rewrite text. Source rating and popularity are moved to original metadata rather than treated as verified ratings/popularity of the new text. Unchanged rows retain their metadata. Prepared split labels are removed, so rewritten outputs should be prepared again.
 
-The progress display tracks completed, changed and invalid rows. Cancellation does not publish a partial dataset. The current workflow finishes first, then Dataset Manager reserves the worker. Pending workflows remain queued and may be submitted while it runs. Dataset progress is shown only in the modal; no synthetic workflow or history entry is created. Cancellation or failure releases the reservation. Persistent checkpoint/resume support is not yet available.
+The progress display tracks completed, changed and invalid rows. Cancellation pauses the persistent job and retains committed results. The current workflow finishes first, then Dataset Manager reserves the worker. Pending workflows remain queued and may be submitted while it runs. Dataset progress is shown only in the modal; no synthetic workflow or history entry is created. Cancellation or failure releases the reservation. Resume restores the saved input plan and recent successful outputs.
 
 ## 4. Prepare
 
@@ -251,3 +251,7 @@ Click **Prepare dataset** to save. Select the named prepared set in the calibrat
 ## Further reading
 
 [Calibration guide](calibration.md) · [Architecture and storage](architecture.md) · [Troubleshooting](troubleshooting.md)
+
+### Resuming a rewrite
+
+Each successful result is saved immediately to the named SQLite dataset, with the fixed original input plan, ordinal and generation settings. New jobs retry invalid JSON twice by default (0–5 retries), increasing the output-token cap up to 8192 and varying the seed when sampling. After retries fail, Skip and continue (default) leaves that row unsaved and retryable; Pause job stops with saved progress; Keep original saves a marked fallback that can be replaced on resume. Preview remains unsaved. Process → Saved rewrite jobs lists interrupted and partial jobs even after a restart. Resume / retry failed uses the original settings and saved input snapshot, skips all successful rows, retries failures and restores rolling context. Finalize saved prompts explicitly closes an incomplete job and makes its saved subset available to Process, Prepare and Calibrate. An empty job cannot be finalized. Deletion of an active rewrite is blocked; deletion of a paused set also removes its continuation state. Previously unsaved results from older releases cannot be recovered.

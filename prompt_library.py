@@ -33,6 +33,31 @@ CREATE TABLE IF NOT EXISTS legacy_errors(
 CREATE TABLE IF NOT EXISTS deleted_legacy(
     name TEXT PRIMARY KEY
 );
+CREATE TABLE IF NOT EXISTS rewrite_jobs(
+    id TEXT PRIMARY KEY,
+    dataset_id INTEGER NOT NULL UNIQUE REFERENCES datasets(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    config TEXT NOT NULL,
+    report TEXT NOT NULL,
+    total INTEGER NOT NULL,
+    sequence INTEGER NOT NULL DEFAULT 0,
+    message TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS rewrite_items(
+    job_id TEXT NOT NULL REFERENCES rewrite_jobs(id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL,
+    original TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    changed INTEGER NOT NULL DEFAULT 0,
+    completion_sequence INTEGER,
+    PRIMARY KEY(job_id,ordinal)
+);
+CREATE INDEX IF NOT EXISTS rewrite_items_status ON rewrite_items(job_id,status,ordinal);
+CREATE INDEX IF NOT EXISTS rewrite_items_sequence ON rewrite_items(job_id,completion_sequence);
+
 """
 
 def validate_name(name):
@@ -63,6 +88,24 @@ class PromptLibrary:
         finally:
             db.close()
 
+    def insert_membership(self,db,ds,ordinal,raw):
+        if isinstance(raw,str): raw={"prompt":raw}
+        if not isinstance(raw,dict): raise ValueError("Invalid prompt record.")
+        text=next((raw[k] for k in ("prompt","Prompt","text","caption")
+                   if isinstance(raw.get(k),str)),None)
+        if text is None or len(text)>32000: raise ValueError("Invalid prompt text.")
+        row=dict(raw)
+        row.pop("prompt",None)
+        db.execute("INSERT OR IGNORE INTO prompts(text,normalized) VALUES(?,?)",
+                   (text," ".join(text.casefold().split())))
+        pid=db.execute("SELECT id FROM prompts WHERE text=?",(text,)).fetchone()[0]
+        rating=row.get("rating_bits")
+        if type(rating) is not int or not 1<=rating<=31: rating=None
+        db.execute("""INSERT INTO memberships(dataset_id,ordinal,prompt_id,source,base_model,rating,metadata)
+                    VALUES(?,?,?,?,?,?,?)""",
+                   (ds,ordinal,pid,str(row.get("source") or "unknown"),
+                    str(row.get("base_model") or ""),rating,dump(row)))
+
     def _insert(self,db,name,rows,kind,metadata):
         validate_name(name)
         if db.execute("SELECT 1 FROM datasets WHERE name=?",(name,)).fetchone():
@@ -71,22 +114,7 @@ class PromptLibrary:
                       (name,kind,dump(metadata or {}))).lastrowid
         count=0
         for raw in rows:
-            if isinstance(raw,str): raw={"prompt":raw}
-            if not isinstance(raw,dict): raise ValueError("Invalid prompt record.")
-            text=next((raw[k] for k in ("prompt","Prompt","text","caption")
-                       if isinstance(raw.get(k),str)),None)
-            if text is None or len(text)>32000: raise ValueError("Invalid prompt text.")
-            row=dict(raw)
-            row.pop("prompt",None)
-            db.execute("INSERT OR IGNORE INTO prompts(text,normalized) VALUES(?,?)",
-                       (text," ".join(text.casefold().split())))
-            pid=db.execute("SELECT id FROM prompts WHERE text=?",(text,)).fetchone()[0]
-            rating=row.get("rating_bits")
-            if type(rating) is not int or not 1<=rating<=31: rating=None
-            db.execute("""INSERT INTO memberships(dataset_id,ordinal,prompt_id,source,base_model,rating,metadata)
-                        VALUES(?,?,?,?,?,?,?)""",
-                       (ds,count,pid,str(row.get("source") or "unknown"),
-                        str(row.get("base_model") or ""),rating,dump(row)))
+            self.insert_membership(db,ds,count,raw)
             count+=1
             if count>50000: raise ValueError("Maximum dataset size is 50,000 prompts.")
         if not count: raise ValueError("Cannot save an empty dataset.")
@@ -139,8 +167,17 @@ class PromptLibrary:
     def info(self):
         self.migrate()
         with self.connect() as db:
-            return [dict(r) for r in db.execute("""SELECT d.name,count(m.ordinal) AS count
-                FROM datasets d JOIN memberships m ON d.id=m.dataset_id GROUP BY d.id ORDER BY d.name""")]
+            result=[]
+            for row in db.execute("""SELECT d.name,count(m.ordinal) AS count,j.status AS rewrite_status,j.total AS rewrite_total
+                FROM datasets d LEFT JOIN memberships m ON d.id=m.dataset_id
+                LEFT JOIN rewrite_jobs j ON j.dataset_id=d.id
+                GROUP BY d.id ORDER BY d.name"""):
+                entry={"name":row["name"],"count":row["count"]}
+                if row["rewrite_status"] is not None:
+                    entry.update(rewrite_status=row["rewrite_status"],rewrite_total=row["rewrite_total"],
+                                 incomplete=row["rewrite_status"] not in ("complete","finalized"))
+                result.append(entry)
+            return result
 
     def delete(self,name):
         """Remove one set and its unreferenced prompt texts in one transaction.
@@ -156,12 +193,16 @@ class PromptLibrary:
             if ds is None:
                 raise ValueError("Saved prompt set does not exist: "+name)
             dsid=ds[0]
+            job=db.execute("SELECT status FROM rewrite_jobs WHERE dataset_id=?",(dsid,)).fetchone()
+            if job and job["status"] in ("queued","running","saving"):
+                raise ValueError("Pause the active rewrite before deleting its dataset.")
             # Restrict garbage collection to the prompt IDs in this set.
             db.execute("CREATE TEMP TABLE deleting_prompts(id INTEGER PRIMARY KEY)")
             db.execute("INSERT INTO deleting_prompts SELECT DISTINCT prompt_id FROM memberships WHERE dataset_id=?",(dsid,))
             removed=db.execute("DELETE FROM memberships WHERE dataset_id=?",(dsid,)).rowcount
             orphaned=db.execute("""DELETE FROM prompts WHERE id IN (SELECT id FROM deleting_prompts)
                 AND NOT EXISTS (SELECT 1 FROM memberships WHERE prompt_id=prompts.id)""").rowcount
+            # Foreign key cascade removes the saved rewrite plan and its items.
             db.execute("DELETE FROM datasets WHERE id=?",(dsid,))
             db.execute("INSERT OR IGNORE INTO deleted_legacy(name) VALUES(?)",(name,))
             db.execute("DELETE FROM legacy_errors WHERE name=?",(name,))
@@ -190,6 +231,9 @@ class PromptLibrary:
         with self.connect() as db:
             ds=db.execute("SELECT id FROM datasets WHERE name=?",(name,)).fetchone()
             if ds is None: raise ValueError("Saved prompt set does not exist: "+name)
+            job=db.execute("SELECT status FROM rewrite_jobs WHERE dataset_id=?",(ds[0],)).fetchone()
+            if job and job["status"] not in ("complete","finalized"):
+                raise ValueError("Incomplete rewrite dataset: "+name+". Resume or finalize it in Process first.")
             return [dict(json.loads(r["metadata"]),prompt=r["text"]) for r in db.execute(
                 """SELECT p.text,m.metadata FROM memberships m JOIN prompts p ON m.prompt_id=p.id
                    WHERE m.dataset_id=? ORDER BY m.ordinal""",(ds[0],))]

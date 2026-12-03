@@ -48,7 +48,7 @@ export function createPreparePanel(panel,{el,field,request}){
         composition.textContent=sum?weights.map(([k,v])=>k+": "+(100*v/sum).toFixed(1)+"%").join(" · "):"Select source sets.";
     }
     function updateSets(data){
-        items=data;list.replaceChildren();
+        items=data.filter(x=>!x.incomplete);list.replaceChildren();
         const valid=new Set(items.map(x=>x.name));
         for(const k of Object.keys(session.weights))if(!valid.has(k))delete session.weights[k];
         if(!items.length)el("p","Collect or process a set first.",list);

@@ -51,3 +51,5 @@ Deleting a set does not remove other datasets or existing calibrated keys. A con
 ## Reporting an issue
 
 Provide the extension commit, ComfyUI and frontend versions, upstream PlatoKeys version, the failing operation and settings, the relevant console/log excerpt, and expected vs actual behavior. For model errors include the checkpoint type, CLIP type, device and available memory. For dataset errors include the source/provider, set counts, filters and selection mode. Remove API keys and private prompt content from shared reports. Use the repository's issue tracker if enabled.
+
+If a rewrite stops after an invalid response or interruption, open Process → Saved rewrite jobs and select Resume / retry failed. The named output contains committed results. Missing and fallback rows can be retried; successful rows are not regenerated. Use Finalize saved prompts only when intentionally accepting a partial dataset. Jobs from before durable checkpoint support cannot be recovered.

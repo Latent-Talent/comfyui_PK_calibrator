@@ -25,8 +25,13 @@ def parse_result(text):
         lines=text.split("\n")
         if len(lines)>=3 and lines[-1].strip()==chr(96)*3:
             text="\n".join(lines[1:-1]).strip()
-    try: obj=json.loads(text)
-    except (ValueError,TypeError): raise ValueError("LLM did not return valid JSON.") from None
+    try:
+        obj=json.loads(text)
+    except (ValueError,TypeError):
+        # Conservatively accept unescaped literal control characters inside a
+        # JSON string; do not guess missing quotes/braces or truncated content.
+        try: obj=json.loads(text,strict=False)
+        except (ValueError,TypeError): raise ValueError("LLM did not return valid JSON.") from None
     if not isinstance(obj,dict) or set(obj)!={"prompt"} or not isinstance(obj["prompt"],str):
         raise ValueError("LLM must return exactly one prompt string.")
     value=obj["prompt"]

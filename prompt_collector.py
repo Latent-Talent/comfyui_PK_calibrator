@@ -45,7 +45,7 @@ def resolve_set(name):
 
 
 def set_names():
-    return [NONE] + [item["name"] for item in library().info()]
+    return [NONE] + [item["name"] for item in library().info() if not item.get("incomplete")]
 
 
 def set_info():

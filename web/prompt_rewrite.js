@@ -1,6 +1,6 @@
 import {fieldTip,tip} from "./setting_help.js";
 const session={enabled:false,model:"",clip_type:"qwen_image",device:"default",instruction:"",
-    max_tokens:"512",temperature:"0.5",seed:"42",preview_count:"5",previous_count:"0",mtp:"auto",failure:"abort"};
+    max_tokens:"512",temperature:"0.5",seed:"42",preview_count:"5",previous_count:"0",mtp:"auto",failure:"skip",retries:"2"};
 export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode}){
     const box=el("fieldset","",parent);
     box.style.cssText="margin:16px 0;padding:12px;border:1px solid var(--border-color,#666);border-radius:6px";
@@ -22,24 +22,31 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode})
         ["temperature","Temperature",0,2,0.05,"Zero is greedy decoding; higher values increase variation."],
         ["seed","LLM seed",0,2147483647,1,"Base generation seed; offset by prompt index."],
         ["preview_count","Preview prompts",1,20,1,"Rewrite this many sample prompts without saving."],
-        ["previous_count","Previous processed prompts",0,20,1,"Include up to this many recent successful rewrites as reference for diversity. Zero disables history. A 12,000-character budget limits history; it is reset for each job."]]){
+        ["previous_count","Previous processed prompts",0,20,1,"Include recent successful rewrites as reference for diversity. Zero disables history. Restored on resume from committed results."],
+        ["retries","Automatic retries",0,5,1,"Retry invalid JSON with a larger token budget (up to 8192) and a different seed before applying the failure policy."]]){
         const i=field(grid,title,"input",session[k]);i.type="number";i.min=min;i.max=max;i.step=step;
         fieldTip(i,description);numbers[k]=i;
     }
     const mtp=field(grid,"MTP","select",session.mtp,["auto","off","2","3","4","5"]);
-    const failure=field(grid,"Invalid output","select",session.failure,["abort","keep"]);
+    const failure=field(grid,"After retries fail","select",session.failure,["skip","abort","keep"]);
+    for(const o of failure.options)o.textContent={skip:"Skip and continue (retry later)",abort:"Pause job",keep:"Keep original (retry later)"}[o.value];
     fieldTip(model,"Installed ComfyUI text encoder with text generation capability. Some encoders cannot generate.");
     fieldTip(type,"Select the native CLIP loader type compatible with the model.");
     fieldTip(device,"Default uses ComfyUI device management; CPU loads on CPU.");
     fieldTip(instruction,"Apply this edit independently to each prompt. Preserve other details; leave unchanged if not applicable.");
     fieldTip(mtp,"Native multi-token prediction, when supported by the model.");
-    fieldTip(failure,"Abort without saving on invalid JSON, or keep the original prompt and count the failure.");
+    fieldTip(failure,"Skip the failed prompt and continue, pause the job, or save a flagged original as a fallback. Resume retries failed rows and never repeats successful ones.");
     const hint=el("p","",details),progress=el("progress","",details);progress.max=1;progress.value=0;
     const status=el("p","",details);status.setAttribute("role","status");
-    const cancel=el("button","Cancel LLM processing",details);cancel.disabled=true;
-    tip(cancel,"Cancel the Dataset Manager worker reservation without interrupting an unrelated workflow or saving a partial set.");
+    const cancel=el("button","Pause / cancel processing",details);cancel.disabled=true;
+    tip(cancel,"Pause the current rewrite. Every committed result is retained; a preview is simply cancelled.");
     const examples=el("div","",details);examples.className="pk-scroll-list";examples.style.cssText="max-height:420px;overflow-y:auto;display:grid;gap:12px";
-    let active=false,starting=false,loading=false,closed=false,polling=false,version=0,lastSaved=null,timer,externalDisabled=false;
+    const jobsBox=el("div","",box);jobsBox.hidden=true;
+    el("h3","Saved rewrite jobs",jobsBox);
+    const jobsNote=el("p","Resume uses the original input snapshot and settings, including rolling history. Finalize accepts only the prompts already saved.",jobsBox);
+    const jobsList=el("div","",jobsBox);jobsList.className="pk-scroll-list";jobsList.style.cssText="max-height:240px;overflow-y:auto;display:grid;gap:8px";
+    const jobsError=el("p","",jobsBox);jobsError.setAttribute("role","status");
+    let active=false,starting=false,loading=false,closed=false,polling=false,version=0,lastSaved=null,timer,externalDisabled=false,lastJobs="",lastJobsRead=0;
     const controls=[enabled,model,type,device,instruction,mtp,failure,reload,...Object.values(numbers)];
     function remember(){
         Object.assign(session,{enabled:enabled.checked,model:model.value||session.model,clip_type:type.value||session.clip_type,
@@ -66,6 +73,7 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode})
         if(active!==state){active=state;onActive(state);}
         for(const c of controls)c.disabled=active||externalDisabled;
         reload.disabled=active||loading||externalDisabled;
+        jobsList.querySelectorAll("button").forEach(b=>b.disabled=active||externalDisabled);
         details.hidden=!enabled.checked&&!active;
     }
     function render(s){
@@ -73,23 +81,69 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode})
         if(running&&!enabled.checked){enabled.checked=true;session.enabled=true;onMode?.(true);}
         lock(running);
         cancel.disabled=!running||s.status==="saving";
+        cancel.textContent=s.mode==="save"?"Pause processing":"Cancel preview";
         progress.max=Math.max(1,s.total||0);progress.value=s.done||0;
-        status.textContent=s.status==="idle"?"Ready":s.status+" · "+(s.done||0)+"/"+(s.total||0)+" · "+(s.changed||0)+" changed · "+(s.failed||0)+" invalid · "+(s.message||"");
+        status.textContent=s.status==="idle"?"Ready":s.status+" · "+(s.done||0)+"/"+(s.total||0)+" · "+(s.changed||0)+" changed · "+(s.failed||0)+" failed · "+(s.message||"");
+        if(s.mode==="save")status.textContent+=" · "+(s.saved_count||0)+" saved · "+(s.pending||0)+" pending · "+(s.kept||0)+" fallback";
         if(s.selection)status.textContent+=" · Input "+s.selection.input+" → matched "+s.selection.matched+" → selected "+s.selection.selected+" → after CPU "+s.selection.after_cpu;
         examples.replaceChildren();
         for(const [i,pair] of (s.examples||[]).entries()){
             const row=el("div","",examples);row.style.cssText="border:1px solid var(--border-color,#666);padding:8px;border-radius:5px";
-            el("strong","Prompt "+(i+1)+" — original",row);
+            el("strong","Prompt "+(pair.index||i+1)+" — original",row);
             const a=el("p",pair.before,row);a.style.whiteSpace="pre-wrap";a.style.overflowWrap="anywhere";
             el("strong","Modified",row);
             const b=el("p",pair.after,row);b.style.whiteSpace="pre-wrap";b.style.overflowWrap="anywhere";
         }
-        if(s.saved&&s.id!==lastSaved){lastSaved=s.id;onSaved();}
+        if(s.saved&&s.id+":"+s.status!==lastSaved){lastSaved=s.id+":"+s.status;onSaved();}
+        if(s.mode==="save"&&s.name&&!running)jobsBox.hidden=false;
+    }
+    async function loadJobs(force=false){
+        if(closed||(!force&&Date.now()-lastJobsRead<3000))return;
+        lastJobsRead=Date.now();
+        try{
+            const jobs=await request("/rewrite/jobs");
+            if(closed)return;
+            const resumable=jobs.filter(j=>["paused","partial","error","queued","running","saving"].includes(j.status));
+            jobsBox.hidden=!resumable.length;
+            const signature=JSON.stringify(resumable);
+            if(!force&&signature===lastJobs)return;
+            lastJobs=signature;jobsList.replaceChildren();
+            for(const job of resumable){
+                const row=el("div","",jobsList);row.style.cssText="padding:8px;border:1px solid var(--border-color,#666);border-radius:5px";
+                el("strong",job.name,row);
+                el("p",job.status+" · "+job.saved_count+"/"+job.total+" saved · "+job.done+" successful · "+job.failed+" failed · "+job.pending+" pending",row);
+                if(job.message)el("p",job.message,row);
+                if(!["paused","partial","error"].includes(job.status))continue;
+                const actions=el("div","",row);actions.className="pk-actions";
+                const resume=el("button","Resume / retry failed",actions);resume.disabled=active||externalDisabled;
+                tip(resume,"Continue this saved job. Only remaining or failed prompts are generated.");
+                resume.onclick=async()=>{
+                    if(active||starting||externalDisabled)return;
+                    starting=true;version++;lock(true);jobsError.textContent="";
+                    enabled.checked=true;session.enabled=true;onMode?.(true);
+                    try{const s=await request("/rewrite/resume",{id:job.id});if(!closed)render(s);}
+                    catch(e){if(!closed){lock(false);jobsError.textContent=e.message;}}
+                    finally{starting=false;await loadJobs(true);}
+                };
+                if(job.saved_count){
+                    const finalize=el("button","Finalize saved prompts",actions);finalize.disabled=active||externalDisabled;
+                    tip(finalize,"Accept the current partial dataset permanently. Pending or failed edits will no longer be resumed.");
+                    finalize.onclick=async()=>{
+                        if(active||starting||externalDisabled)return;
+                        if(!confirm("Finalize "+job.name+" with "+job.saved_count+" saved prompts? Remaining and failed edits will not be resumed."))return;
+                        starting=true;version++;lock(true);jobsError.textContent="";
+                        try{await request("/rewrite/finalize",{id:job.id,confirm:true});onSaved();}
+                        catch(e){jobsError.textContent=e.message;}
+                        finally{starting=false;lock(false);await loadJobs(true);poll();}
+                    };
+                }
+            }
+        }catch(e){if(!closed){jobsBox.hidden=false;jobsError.textContent=e.message;}}
     }
     async function poll(){
         if(closed||starting||polling)return;
         polling=true;const epoch=version;
-        try{const s=await request("/rewrite/status");if(!closed&&!starting&&epoch===version)render(s);}
+        try{const s=await request("/rewrite/status");if(!closed&&!starting&&epoch===version){render(s);await loadJobs();}}
         catch(e){if(!closed&&!starting&&epoch===version)hint.textContent="Status unavailable: "+e.message;}
         finally{polling=false;}
     }
@@ -103,11 +157,11 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode})
             const llm={model:model.value,clip_type:type.value,device:device.value,instruction:instruction.value,mtp:mtp.value,
                 failure:failure.value,...Object.fromEntries(Object.entries(numbers).map(([k,v])=>[k,Number(v.value)]))};
             const s=await request("/rewrite/start",{...data,llm,mode:commit?"save":"preview"});
-            if(!closed){hint.textContent="Exclusive native worker reservation";render(s);}
+            if(!closed){hint.textContent="Exclusive native worker reservation";render(s);if(commit)onSaved();await loadJobs(true);}
         }catch(e){if(!closed){lock(false);hint.textContent="Rewrite not started: "+e.message;}}
         finally{starting=false;}
     }
-    cancel.onclick=async()=>{try{render(await request("/rewrite/cancel",{}));}catch(e){hint.textContent=e.message;}};
+    cancel.onclick=async()=>{try{render(await request("/rewrite/cancel",{}));await loadJobs(true);}catch(e){hint.textContent=e.message;}};
     remember();if(enabled.checked)loadModels();
     timer=setInterval(poll,1000);poll();
     return {enabled:()=>enabled.checked,run,setDisabled(value){externalDisabled=value;lock(active);},close(){closed=true;clearInterval(timer);}};

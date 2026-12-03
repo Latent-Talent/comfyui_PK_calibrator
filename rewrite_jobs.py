@@ -12,7 +12,7 @@ import torch
 import comfy.model_management as mm
 import comfy.utils as comfy_utils
 from .worker_reservation import WorkerReservation
-from .processing.datasets import save
+from .rewrite_store import RewriteStore,RESUMABLE
 from .processing.pipeline import summary
 from .processing.scope import scoped_process
 from .processing.rewrite import SYSTEM,user_message,parse_result,derived
@@ -22,7 +22,7 @@ routes=PromptServer.instance.routes
 lock=asyncio.Lock()
 guard=threading.RLock()
 active=None
-TERMINAL={"complete","error","cancelled","idle"}
+TERMINAL={"complete","error","cancelled","paused","partial","idle","finalized"}
 log=logging.getLogger(__name__)
 reservation=None
 try:
@@ -30,6 +30,14 @@ try:
     reservation=WorkerReservation(PromptServer.instance.prompt_queue,mm.interrupt_current_processing)
 except Exception:
     log.exception("Dataset Manager could not reserve the native worker; LLM rewriting is unavailable")
+
+store=None
+try:
+    store=RewriteStore(library())
+    store.recover()
+except Exception:
+    store=None
+    log.exception("Could not recover persisted Dataset Manager rewrite jobs")
 
 def model_options():
     from nodes import CLIPLoader
@@ -48,17 +56,18 @@ def prepare(data):
     if not isinstance(data,dict) or not isinstance(data.get("llm"),dict):
         raise ValueError("Invalid LLM processing request.")
     raw=data["llm"]; opts=model_options()
-    cfg={k:raw.get(k,d) for k,d in (("model",""),("clip_type",""),("device","default"),("mtp","auto"),("failure","abort"))}
+    cfg={k:raw.get(k,d) for k,d in (("model",""),("clip_type",""),("device","default"),("mtp","auto"),("failure","skip"))}
     if cfg["model"] not in opts["models"] or cfg["clip_type"] not in opts["clip_types"] or cfg["device"] not in opts["devices"]:
         raise ValueError("Choose an installed LLM, compatible CLIP type and device.")
-    if cfg["mtp"] not in ("auto","off","2","3","4","5") or cfg["failure"] not in ("abort","keep"):
+    if cfg["mtp"] not in ("auto","off","2","3","4","5") or cfg["failure"] not in ("abort","keep","skip"):
         raise ValueError("Invalid generation settings.")
     instruction=raw.get("instruction")
     if not isinstance(instruction,str) or not instruction.strip() or len(instruction)>12000:
         raise ValueError("Enter an edit instruction (up to 12,000 characters).")
     cfg.update(instruction=instruction.strip(),max_tokens=number(raw,"max_tokens",512,32,8192),
                temperature=number(raw,"temperature",0.5,0,2,False),seed=number(raw,"seed",42,0,2147483647),
-               preview_count=number(raw,"preview_count",5,1,20),previous_count=number(raw,"previous_count",0,0,20))
+               preview_count=number(raw,"preview_count",5,1,20),previous_count=number(raw,"previous_count",0,0,20),
+               retries=number(raw,"retries",2,0,5))
     mode=data.get("mode"); name=data.get("output_name","")
     if mode not in ("preview","save"): raise ValueError("Invalid rewrite mode.")
     if mode=="save":
@@ -68,7 +77,7 @@ def prepare(data):
     rows,report=scoped_process(data)
     if not rows: raise ValueError("No prompts remain after CPU processing.")
     if mode=="preview": rows=rows[:cfg["preview_count"]]
-    return dict(cfg=cfg,rows=rows,report=report,mode=mode,name=name,sources=data.get("sets",[]))
+    return dict(cfg=cfg,rows=[(i,row,0,"pending") for i,row in enumerate(rows)],report=report,mode=mode,name=name,sources=data.get("sets",[]),recent=[],total=len(rows))
 
 def snapshot():
     with guard:
@@ -78,63 +87,117 @@ def update(job,**changes):
     with guard: job["state"].update(changes)
 
 def finish(job,status,message,**changes):
+    if job["mode"]=="save":
+        durable="paused" if status=="cancelled" else status
+        try:
+            store.transition(job["state"]["id"],durable,message)
+            changes.update(store.counts(job["state"]["id"]))
+            changes["saved"]=job["name"]
+        except Exception:
+            log.exception("Could not update durable rewrite status")
+            status="error"
+            message="Could not update job status; committed prompts remain in SQLite. Restart ComfyUI to recover."
     with guard:
         job["state"].update(status=status,message=message,**changes)
         job["rows"]=None
         job["cfg"]=None
 
-def run_job(job,clip):
+
+def check_cancel(job):
+    if job["cancel"].is_set(): return True
+    mm.throw_exception_if_processing_interrupted()
+    return False
+
+
+def generate_one(job,clip,row,index,previous_attempts,recent):
     from comfy_extras.nodes_textgen import TextGenerateV2
-    cfg=job["cfg"]; rows=job["rows"]; output=[]; examples=[]
-    recent=deque(maxlen=cfg["previous_count"])
-    changed=failed=0; started=time.monotonic()
+    cfg=job["cfg"]; original=row["prompt"]
+    error="Invalid output"
+    for attempt in range(cfg.get("retries",2)+1):
+        if check_cancel(job): return None,attempt,"cancelled",0
+        token_budget=min(8192,cfg["max_tokens"]*2**min(previous_attempts+attempt,4))
+        seed=(cfg["seed"]+index+1000003*(previous_attempts+attempt))%2**32
+        sampling={"sampling_mode":"off"} if cfg["temperature"]==0 else {
+            "sampling_mode":"on","temperature":cfg["temperature"],"top_k":40,"top_p":0.95,
+            "min_p":0.05,"repetition_penalty":1.05,"presence_penalty":0.0,"seed":seed}
+        prompt=user_message(cfg["instruction"],original,recent,cfg["previous_count"])
+        if previous_attempts+attempt:
+            prompt+="\nReturn a complete valid JSON object containing only the prompt string. Escape quotes and line breaks. Do not add commentary."
+            update(job,message=f"Retrying prompt {index+1} · attempt {previous_attempts+attempt+1} · {token_budget} tokens.")
+        result=TextGenerateV2.execute(clip=clip,prompt=prompt,max_length=token_budget,sampling_mode=sampling,
+            thinking=False,use_default_template=True,mtp=cfg["mtp"],system_prompt=SYSTEM)
+        try:
+            modified=parse_result(result[0])
+            return modified,attempt+1,None,token_budget
+        except ValueError as exc:
+            error=str(exc)
+        if job["cancel"].is_set(): return None,attempt+1,"cancelled",token_budget
+    return None,cfg.get("retries",2)+1,error,token_budget
+
+
+def run_job(job,clip):
+    cfg=job["cfg"]; rows=job["rows"]; examples=[]
+    recent=deque(job.get("recent",[]),maxlen=cfg["previous_count"])
+    persistent=job["mode"]=="save"; ident=job["state"]["id"]
+    counts=dict(job.get("counts") or {"done":0,"changed":0,"saved_count":0,"failed":0,"kept":0,"pending":len(rows)})
+    started=time.monotonic()
     try:
+        if persistent: store.transition(ident,"running","GPU worker reserved.")
         update(job,status="running",message="GPU worker reserved · rewriting prompts.")
-        for index,row in enumerate(rows):
-            if job["cancel"].is_set():
-                finish(job,"cancelled","Cancelled; no set saved."); return
-            mm.throw_exception_if_processing_interrupted()
+        for index,row,previous_attempts,prior_status in rows:
+            if check_cancel(job):
+                finish(job,"cancelled","Paused; saved prompts are retained." if persistent else "Preview cancelled."); return
             original=row["prompt"]
-            sampling={"sampling_mode":"off"} if cfg["temperature"]==0 else {
-                "sampling_mode":"on","temperature":cfg["temperature"],"top_k":40,"top_p":0.95,
-                "min_p":0.05,"repetition_penalty":1.05,"presence_penalty":0.0,
-                "seed":(cfg["seed"]+index)%2**32}
-            result=TextGenerateV2.execute(clip=clip,
-                prompt=user_message(cfg["instruction"],original,recent,cfg["previous_count"]),
-                max_length=cfg["max_tokens"],sampling_mode=sampling,thinking=False,
-                use_default_template=True,mtp=cfg["mtp"],system_prompt=SYSTEM)
+            modified,attempts,error,budget=generate_one(job,clip,row,index,previous_attempts,recent)
+            if error=="cancelled":
+                finish(job,"cancelled","Paused; saved prompts are retained." if persistent else "Preview cancelled."); return
+            if error is None:
+                outcome="success"; out=derived(row,modified)
+                out["rewrite_attempts"]=previous_attempts+attempts
+                out["rewrite_max_output_tokens"]=budget
+            elif cfg["failure"]=="keep":
+                outcome="fallback"; modified=original
+                out=derived(row,original); out["rewrite_failed"]=True;out["rewrite_attempts"]=previous_attempts+attempts
+            else:
+                outcome="failed"; out=None
+            if persistent:
+                store.record(ident,index,outcome,attempts,out,error)
+            # Counts mirror the committed transaction; resume reloads them from SQLite.
+            if prior_status=="pending": counts["pending"]-=1
+            elif prior_status in ("failed","fallback"):
+                counts["failed"]-=1
+                if prior_status=="fallback": counts["kept"]-=1;counts["saved_count"]-=1
+            if outcome=="success":
+                recent.append(modified);counts["done"]+=1;counts["changed"]+=int(modified!=original);counts["saved_count"]+=1
+            else:
+                counts["failed"]+=1
+                if outcome=="fallback" or prior_status=="fallback":
+                    counts["kept"]+=1;counts["saved_count"]+=1
+            if out is not None and len(examples)<(cfg["preview_count"] if not persistent else 5):
+                examples.append({"before":original,"after":modified,"index":index+1})
+            update(job,**counts,examples=list(examples),elapsed=round(time.monotonic()-started,1),
+                   message=f"Prompt {index+1}: {error}" if error else ("Committed to SQLite." if persistent else "Previewing."))
+            if error and cfg["failure"]=="abort":
+                finish(job,"paused" if persistent else "error",f"Prompt {index+1}: {error}"+(" · Resume to retry." if persistent else "")); return
             if job["cancel"].is_set():
-                finish(job,"cancelled","Cancelled; no set saved."); return
-            try:
-                modified=parse_result(result[0])
-                recent.append(modified)
-            except ValueError as exc:
-                failed+=1
-                if cfg["failure"]=="abort":
-                    finish(job,"error",f"Prompt {index+1}: {exc} Try more output tokens or another model. No set saved.",failed=failed)
-                    return
-                modified=original
-            changed+=modified!=original
-            output.append(derived(row,modified))
-            if len(examples)<(cfg["preview_count"] if job["mode"]=="preview" else 5):
-                examples.append({"before":original,"after":modified})
-            update(job,done=index+1,changed=changed,failed=failed,examples=list(examples),
-                   elapsed=round(time.monotonic()-started,1))
+                finish(job,"cancelled","Paused; saved prompts are retained." if persistent else "Preview cancelled."); return
         with guard:
             if job["cancel"].is_set():
-                finish(job,"cancelled","Cancelled; no set saved."); return
-            update(job,status="saving",message="Finalizing dataset.")
-        if job["mode"]=="save":
-            report=dict(job["report"],llm=cfg,rewrite_count=len(output),rewrite_changed=changed,
-                        rewrite_failed=failed,after_rewrite=summary(output))
-            save(job["name"],output,report,job["sources"])
-        finish(job,"complete","Saved." if job["mode"]=="save" else "Preview complete; no set saved.",
-               saved=job["name"] if job["mode"]=="save" else None)
+                finish(job,"cancelled","Paused; saved prompts are retained." if persistent else "Preview cancelled."); return
+            update(job,status="saving",message="Finalizing job status.")
+        if persistent:
+            store.transition(ident,"saving","Finalizing job status.")
+            if counts["failed"] or counts["pending"]:
+                finish(job,"partial","Saved results. Resume to retry failed or remaining prompts.")
+            else:
+                finish(job,"complete","All prompts saved.")
+        else:
+            finish(job,"complete","Preview complete; no set saved.")
     except Exception:
         if job["cancel"].is_set():
-            finish(job,"cancelled","Cancelled; no set saved.")
+            finish(job,"cancelled","Paused; saved prompts are retained." if persistent else "Preview cancelled.")
         else:
-            finish(job,"error","Native generation or save failed. See ComfyUI console.")
+            finish(job,"error","Native generation or storage failed. Committed prompts are retained; see ComfyUI console." if persistent else "Native generation failed. See ComfyUI console.")
             raise
 
 def reserved_work(job):
@@ -154,7 +217,7 @@ def reserved_work(job):
 
     try:
         if job["cancel"].is_set():
-            finish(job,"cancelled","Cancelled; no set saved."); return
+            finish(job,"cancelled","Paused; saved prompts are retained." if job["mode"]=="save" else "Preview cancelled."); return
         update(job,status="running",message="GPU worker reserved · loading text encoder.")
         comfy_utils.set_progress_bar_global_hook(private_progress)
         from nodes import CLIPLoader
@@ -171,8 +234,8 @@ def reserved_work(job):
 def reservation_error(job,exc):
     if job["state"]["status"] not in TERMINAL:
         finish(job,"cancelled" if job["cancel"].is_set() else "error",
-               "Cancelled; no set saved." if job["cancel"].is_set() else
-               "Native model loading or generation failed. See ComfyUI console.")
+               ("Paused; saved prompts are retained." if job["mode"]=="save" else "Preview cancelled.") if job["cancel"].is_set() else
+               "Native model loading or generation failed. Committed prompts, if any, are retained. See ComfyUI console.")
 
 @routes.get("/pk_calibrator/rewrite/models")
 async def models_route(request): return web.json_response(model_options())
@@ -180,38 +243,100 @@ async def models_route(request): return web.json_response(model_options())
 @routes.get("/pk_calibrator/rewrite/status")
 async def status_route(request): return web.json_response(snapshot())
 
+def queue_job(job,ident):
+    global active
+    job["cancel"]=threading.Event()
+    counts=job.get("counts") or dict(done=0,changed=0,saved_count=0,failed=0,kept=0,pending=job["total"])
+    job["state"]=dict(id=ident,status="queued",mode=job["mode"],name=job["name"],
+        total=job["total"],examples=[],selection=job["report"]["selection"],
+        message="Waiting for the current workflow to finish.",**counts)
+    with guard: active=job
+    try:
+        reservation.submit(ident,lambda:reserved_work(job),lambda exc:reservation_error(job,exc))
+    except Exception:
+        finish(job,"error","Could not reserve the GPU worker. Resume to try again.")
+        raise
+    return snapshot()
+
+
+@routes.get("/pk_calibrator/rewrite/jobs")
+async def list_route(request):
+    if store is None: return web.json_response({"error":"Rewrite storage unavailable."},status=503)
+    return web.json_response(await asyncio.to_thread(store.list))
+
+
 @routes.post("/pk_calibrator/rewrite/start")
 async def start_route(request):
-    global active
     async with lock:
         if snapshot()["status"] not in TERMINAL:
             return web.json_response({"error":"An LLM rewrite is already active."},status=409)
         try:
+            if reservation is None or store is None:
+                raise ValueError("Native worker reservation or rewrite storage unavailable.")
             job=await asyncio.to_thread(prepare,await request.json())
-            if reservation is None:
-                raise ValueError("Native worker reservation unavailable on this ComfyUI installation.")
             ident=uuid.uuid4().hex
-            job["cancel"]=threading.Event()
-            job["state"]=dict(id=ident,status="queued",mode=job["mode"],name=job["name"],
-                total=len(job["rows"]),done=0,changed=0,failed=0,examples=[],selection=job["report"]["selection"],message="Waiting for the current workflow to finish.")
-            with guard: active=job
-            try:
-                reservation.submit(ident,lambda:reserved_work(job),lambda exc:reservation_error(job,exc))
-            except Exception:
-                finish(job,"error","Could not reserve the GPU worker."); raise
-            return web.json_response(snapshot(),status=202)
+            if job["mode"]=="save":
+                await asyncio.to_thread(store.create,ident,job["name"],[row for _,row,_,_ in job["rows"]],
+                    job["cfg"],job["report"],job["sources"])
+            return web.json_response(queue_job(job,ident),status=202)
         except (ValueError,TypeError,OSError) as exc:
             return web.json_response({"error":str(exc)},status=400)
         except Exception:
-            return web.json_response({"error":"Could not queue rewrite. Check ComfyUI console."},status=500)
+            log.exception("Could not start rewrite")
+            return web.json_response({"error":"Could not start rewrite. Check ComfyUI console."},status=500)
+
+
+@routes.post("/pk_calibrator/rewrite/resume")
+async def resume_route(request):
+    async with lock:
+        if snapshot()["status"] not in TERMINAL:
+            return web.json_response({"error":"An LLM rewrite is already active."},status=409)
+        ident=None;claimed=False
+        try:
+            if reservation is None or store is None: raise ValueError("Rewrite worker or storage unavailable.")
+            data=await request.json();ident=data.get("id")
+            if not isinstance(ident,str): raise ValueError("Choose a saved rewrite job.")
+            await asyncio.to_thread(store.claim,ident);claimed=True
+            job=await asyncio.to_thread(store.plan,ident)
+            cfg=job["cfg"];opts=model_options()
+            if cfg["model"] not in opts["models"] or cfg["clip_type"] not in opts["clip_types"] or cfg["device"] not in opts["devices"]:
+                raise ValueError("Original model or loader is unavailable. Restore it before resuming.")
+            job.update(mode="save")
+            return web.json_response(queue_job(job,ident),status=202)
+        except (ValueError,TypeError,OSError) as exc:
+            if claimed: await asyncio.to_thread(store.transition,ident,"paused",str(exc))
+            return web.json_response({"error":str(exc)},status=400)
+        except Exception:
+            log.exception("Could not resume rewrite")
+            if claimed: await asyncio.to_thread(store.transition,ident,"error","Could not resume. Check console.")
+            return web.json_response({"error":"Could not resume rewrite. Check ComfyUI console."},status=500)
+
+
+@routes.post("/pk_calibrator/rewrite/finalize")
+async def finalize_route(request):
+    async with lock:
+        try:
+            if store is None: raise ValueError("Rewrite storage unavailable.")
+            data=await request.json()
+            if not isinstance(data,dict) or data.get("confirm") is not True: raise ValueError("Confirm finalization.")
+            ident=data.get("id")
+            if not isinstance(ident,str): raise ValueError("Choose a saved rewrite job.")
+            result=await asyncio.to_thread(store.finalize,ident)
+            with guard:
+                if active and active["state"]["id"]==ident:
+                    active["state"].update(status="finalized",message="Partial dataset finalized.",saved=result["name"])
+            return web.json_response(result)
+        except (ValueError,TypeError,OSError) as exc:
+            return web.json_response({"error":str(exc)},status=400)
+
 
 @routes.post("/pk_calibrator/rewrite/cancel")
 async def cancel_route(request):
     with guard:
         job=active
         if not job or job["state"]["status"] in TERMINAL|{"saving"}: return web.json_response(snapshot())
-        job["cancel"].set(); update(job,message="Cancellation requested.")
+        job["cancel"].set(); update(job,message="Pause requested.")
         ident=job["state"]["id"]
     if reservation is not None and reservation.cancel(ident)=="pending":
-        finish(job,"cancelled","Cancelled; no set saved.")
+        await asyncio.to_thread(finish,job,"cancelled","Paused; saved prompts are retained." if job["mode"]=="save" else "Preview cancelled.")
     return web.json_response(snapshot())

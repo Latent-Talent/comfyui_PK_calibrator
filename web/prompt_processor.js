@@ -92,6 +92,7 @@ export function createProcessPanel(panel, {el, field, request}) {
     function updateSets(items){
         sets.replaceChildren();
         if(!items.length)el("p","No saved sets yet.",sets);
+        items=items.filter(x=>!x.incomplete);
         const valid=new Set(items.map(x=>x.name));
         const prior=session.sets.join("\u0000");
         session.sets=session.sets.filter(x=>valid.has(x));
