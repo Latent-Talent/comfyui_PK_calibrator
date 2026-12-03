@@ -84,7 +84,7 @@ Calibration fits only the selected method (Ridge LoRA also exports its Ridge bas
 
 ### Updating
 
-Open Dataset Manager to check for updates. When an update is available, click Update and confirm; then click Restart ComfyUI (save workflows first), or restart manually and refresh the browser. The updater only supports clean, fast-forward official `main` Git checkouts and refuses to overwrite local changes. Restart is explicit and refuses active or queued workflows. Manual `git pull --ff-only` remains supported.
+Open Dataset Manager to check for updates. When an update is available, click Update and confirm; then click Restart ComfyUI (save workflows first), or restart manually and refresh the browser. Use the branch selector to switch between official branches with confirmation and an idle queue. The updater only supports clean Git checkouts of official branches with fast-forward updates and refuses to overwrite local changes. Restart is explicit and refuses active or queued workflows. Manual Git updates remain supported; specify the official remote and branch if the local branch has no upstream configured.
 
 ### Self-contained inference
 
