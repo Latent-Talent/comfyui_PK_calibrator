@@ -1,6 +1,7 @@
 """CPU processing routes; no GPU queue access."""
 import asyncio
 from aiohttp import web
+from .update_gate import guarded
 from server import PromptServer
 from .processing.pipeline import PRESETS
 from .processing.scope import discover,select_scope,scoped_process
@@ -40,11 +41,13 @@ async def handle(request, commit):
 
 
 @routes.post("/pk_calibrator/process/analyze")
+@guarded
 async def analyze(request):
     return await handle(request, False)
 
 
 @routes.post("/pk_calibrator/process/save")
+@guarded
 async def process_save(request):
     return await handle(request, True)
 

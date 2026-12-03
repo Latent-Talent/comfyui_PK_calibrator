@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 from aiohttp import web
+from .update_gate import guarded
 from server import PromptServer
 import logging
 import torch
@@ -265,6 +266,7 @@ async def list_route(request):
 
 
 @routes.post("/pk_calibrator/rewrite/start")
+@guarded
 async def start_route(request):
     async with lock:
         if snapshot()["status"] not in TERMINAL:
@@ -287,6 +289,7 @@ async def start_route(request):
 
 
 @routes.post("/pk_calibrator/rewrite/resume")
+@guarded
 async def resume_route(request):
     async with lock:
         if snapshot()["status"] not in TERMINAL:
@@ -314,6 +317,7 @@ async def resume_route(request):
 
 
 @routes.post("/pk_calibrator/rewrite/finalize")
+@guarded
 async def finalize_route(request):
     async with lock:
         try:

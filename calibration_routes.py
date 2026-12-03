@@ -10,6 +10,7 @@ import threading
 import uuid
 
 from aiohttp import web
+from .update_gate import guarded
 from server import PromptServer
 import comfy.model_management as mm
 from . import runner, rewrite_jobs
@@ -146,6 +147,7 @@ async def options(request):
 async def status(request):return web.json_response(snapshot())
 
 @routes.post("/pk_calibrator/calibrate/start")
+@guarded
 async def start(request):
     global active
     async with lock:

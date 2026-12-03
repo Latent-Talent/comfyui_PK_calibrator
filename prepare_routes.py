@@ -1,6 +1,7 @@
 """Application-wide deterministic dataset preparation."""
 import asyncio
 from aiohttp import web
+from .update_gate import guarded
 from server import PromptServer
 from .prompt_collector import library
 from .processing.prepare import prepare, PRESETS, inspect_words
@@ -34,10 +35,12 @@ async def presets(request):
     return web.json_response(PRESETS)
 
 @routes.post("/pk_calibrator/prepare/preview")
+@guarded
 async def preview(request):
     return await handle(request,False)
 
 @routes.post("/pk_calibrator/prepare/save")
+@guarded
 async def save(request):
     return await handle(request,True)
 

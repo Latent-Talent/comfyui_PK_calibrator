@@ -5,6 +5,7 @@ import uuid
 import threading
 
 from aiohttp import web
+from .update_gate import guarded
 from server import PromptServer
 
 from .prompt_collector import collect, publish, set_info, set_names, validate_config, library
@@ -27,6 +28,7 @@ async def sets(request):
 
 
 @routes.post("/pk_calibrator/sets/delete")
+@guarded
 async def delete_set(request):
     try:
         data = await request.json()
@@ -55,6 +57,7 @@ async def credential_status(request):
 
 
 @routes.post("/pk_calibrator/collector/credential")
+@guarded
 async def credential_update(request):
     try:
         data = await request.json()
@@ -97,6 +100,7 @@ async def run_job(config, key):
 
 
 @routes.post("/pk_calibrator/collector/start")
+@guarded
 async def start(request):
     global task, hf_cancel
     try:
@@ -162,6 +166,7 @@ async def run_hf_job(config, cancelled):
 
 
 @routes.post("/pk_calibrator/collector/hf_start")
+@guarded
 async def hf_start(request):
     global task, hf_cancel
     if task is not None and not task.done():
