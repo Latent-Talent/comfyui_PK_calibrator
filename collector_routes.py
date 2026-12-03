@@ -119,7 +119,8 @@ async def start(request):
     state.clear()
     hf_cancel = None
     state.update(id=uuid.uuid4().hex, name=config["name"], provider="civitai", status="running",
-                 collected=0, scanned=0, pages=0, target=config["count"], message="")
+                 collected=0, scanned=0, pages=0, target=config["count"],
+                 search_term=config["search_term"], message="")
     task = asyncio.create_task(run_job(config, key))
     return web.json_response(dict(state), status=202)
 

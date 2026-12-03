@@ -4,6 +4,7 @@ export const help = {
     "Set name": "Unique name for the collected set (1–80 characters). Use a new name for each collection batch; existing sets are not overwritten.",
     "Source": "Civitai API host. Choose the host accessible from your server and account; the selected API key is sent only to this host.",
     "Base model": "Civitai base-model identifier, such as Krea 2. Limits collected prompts to matching model metadata; does not select a local checkpoint.",
+    "Search term (optional)": "Keep only prompts containing this literal phrase, ignoring case and repeated whitespace. Leave blank for the normal feed. Civitai does not support server-side prompt search through its public image endpoint, so matches are filtered locally and rare terms may return fewer results. Commas are literal, not OR operators.",
     "Unique prompt target": "Requested number of distinct prompts in this collection. Duplicates are skipped, so the actual count can be lower if the source is exhausted or the scan limit is reached. Text already in the library can be reused across sets.",
     "Sort": "Orders the Civitai feed before sampling. Most Reactions favors popular images; Most Collected favors saved images; Most Comments favors discussion; Newest favors recent images; Random requests random ordering where supported.",
     "Period": "Time window for the Civitai feed. AllTime includes the available history; Year, Month, Week and Day narrow the collection.",

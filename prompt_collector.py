@@ -65,6 +65,10 @@ def validate_config(data):
     period = data.get("period", "AllTime")
     count = data.get("count", 2000)
     ratings = data.get("ratings", 1)
+    search = data.get("search_term", "")
+    if not isinstance(search, str) or len(search) > 200:
+        raise ValueError("Search term must be text of at most 200 characters.")
+    search = search.strip()
     if type(ratings) is not int or not 1 <= ratings <= RATING_MASK:
         raise ValueError("Select at least one valid content rating.")
     if host not in HOSTS or sort not in SORTS or period not in PERIODS:
@@ -75,7 +79,8 @@ def validate_config(data):
         raise ValueError("Prompt target must be between 1 and 10,000.")
     key = resolve_key(data.get("api_key", ""))
     return {"name": name, "host": host, "model": model,
-            "sort": sort, "period": period, "count": count, "ratings": ratings}, key
+            "sort": sort, "period": period, "count": count, "ratings": ratings,
+            "search_term": search}, key
 
 
 def rating_bits(item):
@@ -151,11 +156,15 @@ async def collect(config, key, update):
     endpoint = "https://" + config["host"] + "/api/v1/images"
     target = config["count"]
     scanned = 0
+    search = dedupe_key(config.get("search_term", ""))
+    # The public images API ignores query/tagName; match actual prompt text locally.
+    # A targeted collection may need more pages, but retain a strict request cap.
+    page_limit = min(1000, max(200 if search else 50, target // 5))
     async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=60),
             headers={"Authorization": "Bearer " + key, "Accept": "application/json"}) as session:
         # Bound requests even when a feed contains very little public metadata.
-        for page in range(1, min(1000, max(50, target // 5)) + 1):
+        for page in range(1, page_limit + 1):
             data = await get_page(session, endpoint, params)
             for item in data["items"]:
                 scanned += 1
@@ -163,6 +172,8 @@ async def collect(config, key, update):
                 if row is None:
                     continue
                 normalized = dedupe_key(row["prompt"])
+                if search and search not in normalized:
+                    continue
                 if normalized in seen:
                     continue
                 seen.add(normalized)
@@ -177,5 +188,7 @@ async def collect(config, key, update):
             params["cursor"] = cursor
             await asyncio.sleep(0.3)
     if not rows:
+        if search:
+            raise RuntimeError(f"No public prompts containing the search term were found in {scanned:,} scanned images. Try a broader term, a different sort or time period, or another base model.")
         raise RuntimeError("No matching public prompts found. Check the base model and API access.")
     return rows

@@ -11,7 +11,7 @@ let dialog = null;
 // In-memory only: survives modal reopen, not page reload or tab close.
 const session = {
     name: "Krea2 popular", host: "civitai.red", model: "Krea 2",
-    count: "2000", sort: "Most Reactions", period: "AllTime", ratings: 1, key: "",
+    count: "2000", sort: "Most Reactions", period: "AllTime", ratings: 1, key: "", searchTerm: "",
     activeTab: "collect", provider: "Civitai", hfName: "PartiPrompts", hfDataset: "parti", hfCount: "2000",
     hfSeed: "42", hfOffset: "0", hfMin: "10", hfMax: "1200",
 };
@@ -253,6 +253,9 @@ function openCollector() {
     fieldTip(count, help["Unique prompt target"] + " Civitai allows up to 10,000 prompts per collection.");
     const sort = field(grid, "Sort", "select", session.sort, ["Most Reactions", "Most Collected", "Most Comments", "Newest", "Random"]);
     const period = field(grid, "Period", "select", session.period, ["AllTime", "Year", "Month", "Week", "Day"]);
+    const searchTerm = field(civPanel, "Search term (optional)", "input", session.searchTerm);
+    searchTerm.maxLength = 200;
+    searchTerm.placeholder = "e.g. watercolor, red car, mountain landscape";
     const ratingGroup = el("fieldset", "", civPanel);
     ratingGroup.style.cssText = "margin:12px 0;border:1px solid var(--border-color,#666);border-radius:5px;padding:10px";
     el("legend", "Content ratings", ratingGroup);
@@ -376,12 +379,12 @@ function openCollector() {
 
     let closed = false, busy = false, polling = false, lastCompleted;
     let lastState = {status:"idle"}, actionVersion = 0;
-    const inputs = [provider, name, host, model, count, sort, period, ...ratings, key, hfName, hfDataset, ...Object.values(hfFields)];
+    const inputs = [provider, name, host, model, count, sort, period, searchTerm, ...ratings, key, hfName, hfDataset, ...Object.values(hfFields)];
     const readRatings = () => ratings.reduce((mask, input) => input.checked ? mask | Number(input.value) : mask, 0);
     function remember() {
         Object.assign(session, {
             name: name.value, host: host.value, model: model.value, count: count.value,
-            sort: sort.value, period: period.value, ratings: readRatings(), key: key.value,
+            sort: sort.value, period: period.value, ratings: readRatings(), key: key.value, searchTerm: searchTerm.value,
             provider: provider.value, hfName: hfName.value, hfDataset: hfDataset.value || session.hfDataset,
             ...Object.fromEntries(Object.entries(hfFields).map(([k,v]) => [k,v.value])),
         });
@@ -405,7 +408,7 @@ function openCollector() {
         progress.value = relevant ? state.collected || 0 : 0;
         const providerLabel = state.provider === "huggingface" ? "Hugging Face" : "Civitai";
         status.textContent = state.status === "idle" || !relevant ? "Ready — " + provider.value :
-            providerLabel + " · " + (state.name || "") + " — " + state.status + ": " + (state.collected || 0) +
+            providerLabel + " · " + (state.name || "") + (state.search_term ? " · search: " + state.search_term : "") + " — " + state.status + ": " + (state.collected || 0) +
             "/" + (state.target || 0) + " unique prompts; " + (state.scanned || 0) +
             (state.provider === "huggingface" ? " rows scanned; next offset " + (state.next_offset || 0) + ". " : " images scanned. ") + (state.message || "");
     }
@@ -516,6 +519,7 @@ function openCollector() {
             const state = await request("/collector/start", {
                 name: name.value, host: host.value, base_model: model.value,
                 count: Number(count.value), sort: sort.value, period: period.value, ratings: ratingMask, api_key: key.value,
+                search_term: searchTerm.value.trim(),
             });
             key.value = ""; session.key = "";
             busy = false;

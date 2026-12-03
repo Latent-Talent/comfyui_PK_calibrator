@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
+import asyncio
 
 
 class CollectorTests(unittest.TestCase):
@@ -70,6 +71,34 @@ class CollectorTests(unittest.TestCase):
         for invalid in (0, 32, -1, True, "3"):
             with self.assertRaises(ValueError):
                 m.validate_config(dict(data, ratings=invalid))
+
+    def test_search_config(self):
+        data = {"name": "Search", "api_key": "example-key"}
+        self.assertEqual(self.module.validate_config(data)[0]["search_term"], "")
+        self.assertEqual(self.module.validate_config(dict(data, search_term="  RED car "))[0]["search_term"], "RED car")
+        for invalid in (None, [], 42, "x" * 201):
+            with self.assertRaises(ValueError):
+                self.module.validate_config(dict(data, search_term=invalid))
+
+    def test_search_across_pages(self):
+        m = self.module
+        cfg, key = m.validate_config({"name": "Search", "api_key": "example-key",
+                                      "search_term": "RED car", "count": 2})
+        def item(prompt, **kw):
+            return dict({"baseModel": "Krea 2", "browsingLevel": 1,
+                         "meta": {"prompt": prompt}}, **kw)
+        pages = [{"items": [item("a blue car"), item("a Red\n car"), item("red car", baseModel="Other")],
+                  "metadata": {"nextCursor": "second"}},
+                 {"items": [item("a red car"), item("red car", browsingLevel=2),
+                            item("red car at sunset")], "metadata": {}}]
+        updates = []
+        with patch.object(m, "get_page", AsyncMock(side_effect=pages)) as fetch, \
+             patch.object(m.asyncio, "sleep", AsyncMock()):
+            rows = asyncio.run(m.collect(cfg, key, lambda **kw: updates.append(kw)))
+        self.assertEqual([r["prompt"] for r in rows], ["a Red\n car", "red car at sunset"])
+        self.assertEqual(updates[-1]["scanned"], 6)
+        self.assertEqual(fetch.await_count, 2)
+        self.assertNotIn("query", fetch.await_args.args[2])
 
     def test_saved_key_fallback(self):
         credentials = importlib.import_module("civitai_credentials")
