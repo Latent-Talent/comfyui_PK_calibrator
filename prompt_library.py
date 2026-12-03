@@ -238,6 +238,37 @@ class PromptLibrary:
                 """SELECT p.text,m.metadata FROM memberships m JOIN prompts p ON m.prompt_id=p.id
                    WHERE m.dataset_id=? ORDER BY m.ordinal""",(ds[0],))]
 
+    @contextmanager
+    def review_snapshot(self,names):
+        """Read one consistent snapshot, including committed incomplete sets."""
+        names=sorted({validate_name(name) for name in names})
+        if not 1<=len(names)<=50: raise ValueError("Select 1–50 saved sets.")
+        self.migrate()
+        with self.connect() as db:
+            db.execute("BEGIN")
+            marks=",".join("?" for _ in names)
+            present={r[0] for r in db.execute("SELECT name FROM datasets WHERE name IN ("+marks+")",names)}
+            missing=set(names)-present
+            if missing:raise ValueError("Saved prompt set no longer exists: "+", ".join(sorted(missing)))
+            yield db,names
+
+    def review_rows(self,db,names,order="stored"):
+        """Stream memberships in the requested global order without loading all into RAM."""
+        from .processing.pipeline import popularity
+        db.create_function("pk_review_popularity",1,lambda raw:popularity(json.loads(raw)),deterministic=True)
+        db.create_function("pk_review_length",1,len,deterministic=True)
+        ordering={"stored":"d.name,m.ordinal",
+                  "popular":"pk_review_popularity(m.metadata) DESC,d.name,m.ordinal",
+                  "shortest":"pk_review_length(p.text),d.name,m.ordinal",
+                  "longest":"pk_review_length(p.text) DESC,d.name,m.ordinal"}
+        if order not in ordering:raise ValueError("Invalid review sort.")
+        marks=",".join("?" for _ in names)
+        for r in db.execute("""SELECT p.text,m.metadata,d.name,d.kind
+            FROM memberships m JOIN prompts p ON m.prompt_id=p.id
+            JOIN datasets d ON d.id=m.dataset_id
+            WHERE d.name IN ("""+marks+") ORDER BY "+ordering[order],names):
+            yield dict(json.loads(r["metadata"]),prompt=r["text"],input_set=r["name"],dataset_kind=r["kind"])
+
     def export(self,name):
         rows=self.rows(name)
         root=self.root/".exports"

@@ -46,7 +46,9 @@ def valid_field(key):
 
 def discover(rows):
     counts={}
+    total=0
     for row in rows:
+        total+=1
         for key,value in fields(row).items():
             if key not in counts:
                 if len(counts)>=MAX_FIELDS: continue
@@ -68,7 +70,7 @@ def discover(rows):
             else: entry["truncated"]=True
     result=[]
     for key,entry in counts.items():
-        result.append(dict(field=key,present=entry["present"],missing=len(rows)-entry["present"],
+        result.append(dict(field=key,present=entry["present"],missing=total-entry["present"],
                            type=next(iter(entry["types"])) if len(entry["types"])==1 else "mixed",
                            min=entry["min"],max=entry["max"],truncated=entry["truncated"],
                            values=[dict(value=v,count=n,**({"label":rating_label(v)} if key in RATING_FIELDS else {}))

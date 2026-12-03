@@ -21,8 +21,10 @@ async function request(path, data) {
         method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify(data),
     });
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.error || "Request failed (" + response.status + ")");
+    let body;
+    try { body=await response.json(); }
+    catch { throw new Error("Server returned an invalid response ("+response.status+"). Restart ComfyUI after updating and check the console."); }
+    if (!response.ok) throw new Error(body?.error || "Request failed (" + response.status + ")");
     return body;
 }
 

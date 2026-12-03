@@ -10,13 +10,14 @@ const ratingOperators=["equals","not equals","exists","missing"];
 const ratingNames=[[1,"PG"],[2,"PG-13"],[4,"R"],[8,"X"],[16,"XXX"]];
 function ratingName(value){return ratingNames.filter(([bit])=>Number(value)&bit).map(([,name])=>name).join(" / ");}
 function title(key){return labels[key]||key.replace("hf_metadata.","HF · ").replace("stats.","Popularity · ");}
-export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,review=false,session=processingSession,onResult,onInvalid}){
+export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,review=false,session=processingSession,onResult,onInvalid,onFilterChange,onError}){
     const box=el("fieldset","",parent);box.style.cssText="margin:16px 0;padding:12px;border:1px solid var(--border-color,#666);border-radius:6px";
-    el("legend","Prompt selection",box);
+    el("legend",review?"Filter prompts":"Prompt selection",box);
     const note=el("p",review?"Filter saved prompts for inspection.":"Filter the selected sets, then choose which matching prompts to process. Indexes start at 1.",box);
     const head=el("div","",box);head.className="pk-head";
     el("h3","Metadata filters",head);
     const add=el("button","Add filter",head);
+    const clear=el("button","Clear filters",head);
     tip(add,"Add a metadata comparison. All rules must match. Only fields present in the selected input are offered.");
     const rules=el("div","",box);rules.style.cssText="display:grid;gap:8px";
     const grid=el("div","",box);grid.className="pk-grid";grid.hidden=review;
@@ -92,17 +93,20 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
             tip(op,rating?"Match the exact stored rating, exclude it from rated records, or select rated/unrated records. Combined ratings are distinct values.":"Case-insensitive text comparison, numeric comparison, or field presence. Missing values never match comparisons.");
             tip(value,rating?"Select a named rating. Counts refer to the selected input sets. Combined labels preserve the original recorded classification.":"Enter a value or choose a suggestion when available.");
             tip(remove,"Remove this metadata rule.");
-            key.onchange=()=>{rule.field=key.value;rule.value="";rule.operator="equals";drawRules();schedule();};
-            op.onchange=()=>{rule.operator=op.value;value.hidden=["exists","missing"].includes(rule.operator);schedule();};
-            value.oninput=()=>{rule.value=value.value;schedule();};
-            if(rating)value.onchange=()=>{rule.value=value.value;schedule();};
-            remove.onclick=()=>{session.filters=session.filters.filter(r=>r!==rule);drawRules();schedule();};
+            key.onchange=()=>{rule.field=key.value;rule.value="";rule.operator="equals";drawRules();filterChanged();};
+            op.onchange=()=>{rule.operator=op.value;value.hidden=["exists","missing"].includes(rule.operator);filterChanged();};
+            value.oninput=()=>{rule.value=value.value;filterChanged();};
+            if(rating)value.onchange=()=>{rule.value=value.value;filterChanged();};
+            remove.onclick=()=>{session.filters=session.filters.filter(r=>r!==rule);drawRules();filterChanged();};
         }
         if(!session.filters.length)el("p","No metadata filters. All input records are eligible.",rules);
         add.disabled=locked||!available.length||session.filters.length>=30;
+        clear.disabled=locked||!session.filters.length;
         rules.querySelectorAll("input,select,button").forEach(i=>i.disabled=locked);
     }
-    add.onclick=()=>{if(available.length){session.filters.push({field:available[0].field,operator:"equals",value:""});drawRules();schedule();}};
+    function filterChanged(){onFilterChange?.();schedule();}
+    clear.onclick=()=>{session.filters=[];drawRules();filterChanged();};
+    add.onclick=()=>{if(available.length){session.filters.push({field:available[0].field,operator:review?"exists":"equals",value:""});drawRules();filterChanged();}};
     function schedule(discover=false,exact=false){
         if(closed)return;
         countButton.hidden=review||isLLM();onInvalid?.();
@@ -116,7 +120,7 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
         if(!inputs.sets.length&&!inputs.import_text){
             available=[];drawRules();status.textContent="Select input sets to discover metadata.";pending=false;needDiscovery=true;return;
         }
-        if(!valid()){status.textContent="Check selection and filter values.";pending=false;return;}
+        if(!valid()){status.textContent="Check selection and filter values.";onError?.(status.textContent);pending=false;return;}
         running=true;pending=false;const version=revision;
         const discovery=needDiscovery,exact=needExact;needDiscovery=false;needExact=false;
         status.textContent=exact?"Counting after CPU processing…":"Checking eligible prompts…";
@@ -128,7 +132,7 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
             const n=x=>Number(x).toLocaleString();
             status.textContent="Input: "+n(result.input)+" · Matches: "+n(result.matched)+(review?"": " · Selected: "+n(result.selected)+(isLLM()?" · GPU rewrites: "+n(result.eligible_gpu):result.after_cpu===undefined?" · After CPU: not counted":" · After CPU: "+n(result.after_cpu)));
             onResult?.(result);
-        }catch(e){if(!closed&&version===revision){status.textContent=e.message;onInvalid?.();}}
+        }catch(e){if(!closed&&version===revision){status.textContent=e.message;onInvalid?.();onError?.(e.message);needDiscovery=needDiscovery||discovery;}}
         finally{running=false;if(pending&&!closed&&!locked){clearTimeout(timer);timer=setTimeout(refresh,350);}}
     }
     countButton.onclick=()=>schedule(false,true);
