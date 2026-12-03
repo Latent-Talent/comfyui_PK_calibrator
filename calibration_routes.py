@@ -199,8 +199,8 @@ async def protect_monitor_mutation(request,handler):
 
 # Custom extension initialization precedes aiohttp application startup.
 # Never modify another extension's own module or route registration.
-app=PromptServer.instance.app
-if not app.frozen:
+app=getattr(PromptServer.instance,"app",None)
+if app is not None and not app.frozen:
     app.middlewares.append(protect_monitor_mutation)
 else:
     log.warning("Could not install memory-monitor mutation guard; avoid manual unloading during Dataset Manager jobs.")

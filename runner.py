@@ -180,7 +180,7 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
             else:
                 cmd += ["--upstream", str(root)]
         env = dict(os.environ, TMPDIR=cache, TEMP=cache, TMP=cache, PYTHONUNBUFFERED="1")
-        mm.throw_exception_if_processing_interrupted()
+        check()
         mm.unload_all_models()
         gc.collect()
         mm.soft_empty_cache()

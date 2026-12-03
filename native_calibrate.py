@@ -62,7 +62,8 @@ def run_native(root,argv,cache,*,prepared=False,mix=False,residual=False,
     root=Path(root).resolve()
     # Keep the installed upstream package discoverable. Do not change sys.argv,
     # cwd, global stdout, environment, or shared upstream function bindings.
-    if str(root) not in sys.path:sys.path.insert(0,str(root))
+    added_path=str(root) not in sys.path
+    if added_path:sys.path.insert(0,str(root))
     name="_pk_calibration_"+uuid.uuid4().hex
     spec=importlib.util.spec_from_file_location(name,root/"scripts/calibrate_comfy.py")
     if spec is None or spec.loader is None:raise RuntimeError("Cannot import upstream calibrator.")
@@ -149,6 +150,7 @@ def run_native(root,argv,cache,*,prepared=False,mix=False,residual=False,
         # A failed native run must not leave an encoder resident or a private
         # module registered. The worker reservation is released by its owner.
         sys.modules.pop(name,None)
+        if added_path and str(root) in sys.path:sys.path.remove(str(root))
         try:mm.unload_all_models()
         finally:
             gc.collect()
