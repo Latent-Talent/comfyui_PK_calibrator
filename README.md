@@ -2,7 +2,7 @@
 
 An application-wide prompt dataset manager and local-model Plato Key calibration extension for ComfyUI. It helps use a larger, more capable language model as a replacement text encoder for supported diffusion architectures, by fitting a Plato Key that maps the source encoder's hidden states into the representation expected by the original target encoder.
 
-Supported calibration presets: **Krea 2**, **MOSS-Image**, experimental **FLUX.3 (text only)** and experimental **Anima (text only)**. The dataset manager is independent of the diffusion architecture.
+Supported calibration presets: **Krea 2**, **MOSS-Image**, experimental **FLUX.3 (text only)** and experimental **Anima**. The dataset manager is independent of the diffusion architecture.
 
 Requires a recent [ComfyUI](https://github.com/Comfy-Org/ComfyUI) with compatible native model loading and custom extension support. The LLM rewriting feature also requires native text generation (TextGenerateV2).
 
