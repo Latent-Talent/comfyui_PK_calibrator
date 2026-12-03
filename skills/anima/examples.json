@@ -1,0 +1,18 @@
+[
+  {
+    "original": "2girls, blue-haired girl, red-haired girl, blue-haired girl holding a yellow umbrella, red-haired girl sitting, blue-haired girl standing behind red-haired girl, rain",
+    "enhanced": "2girls, blue-haired girl, red-haired girl, blue-haired girl holding a yellow umbrella, red-haired girl sitting, blue-haired girl standing behind red-haired girl, rain. The blue-haired girl is standing behind the seated red-haired girl and holding a yellow umbrella."
+  },
+  {
+    "original": "1girl, black cat, cat perched on girl's head, (cat's front paws covering both eyes:1.8), eyes not visible, holding pen, sitting, desk",
+    "enhanced": "1girl, black cat, sitting, desk, holding pen, cat perched on girl's head, (cat's front paws covering both eyes:1.8), eyes not visible. The girl sits at the desk holding a pen; the cat on her head covers both of her eyes with its front paws."
+  },
+  {
+    "original": "1girl, baguette, holding food, looking up, (very long baguette:1.8), orange background",
+    "enhanced": "1girl, baguette, holding food, looking up, (very long baguette:1.8), orange background. The girl is holding a very long baguette and looking up."
+  },
+  {
+    "original": "masterpiece, best quality, score_7, watercolor illustration of a golden sunrise over a misty lake. Distant gothic spires fade into the fog.",
+    "enhanced": "masterpiece, best quality, score_7, watercolor illustration of a golden sunrise over a misty lake. Distant gothic spires fade into the fog."
+  }
+]

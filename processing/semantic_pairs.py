@@ -1,5 +1,6 @@
 """Versioned Anima student/teacher prompt pairs; no model dependencies."""
 import hashlib
+from .prompt_skills import provenance
 
 FORMAT = "anima-semantic-v1"
 INSTRUCTION = """Rewrite the original prompt for Anima image generation to improve literal visual adherence through clearer organization and explicit attribute binding. This is a lossless semantic rewrite, NOT a summary, a shorter caption, a creative expansion, or a conversion of the entire prompt to tags. Completeness and fidelity take priority over brevity.
@@ -19,11 +20,13 @@ def digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def pair(original, enhanced):
+def pair(original, enhanced, skill=None):
     if any(not isinstance(t,str) or not t.strip() or len(t)>32000 for t in (original,enhanced)):
         raise ValueError("Semantic pairs require two nonblank prompts of at most 32,000 characters.")
-    return dict(format=FORMAT,original=original,enhanced=enhanced,
+    result=dict(format=FORMAT,original=original,enhanced=enhanced,
                 original_sha256=digest(original),enhanced_sha256=digest(enhanced))
+    if skill is not None:result["skill"]=provenance(skill)
+    return result
 
 
 def validated(row):
@@ -31,7 +34,7 @@ def validated(row):
     if not isinstance(value,dict) or value.get("format")!=FORMAT or row.get("rewrite_failed"):
         return None
     try:
-        expected=pair(value.get("original"),value.get("enhanced"))
+        expected=pair(value.get("original"),value.get("enhanced"),value.get("skill"))
     except ValueError:
         return None
     if any(value.get(k)!=v for k,v in expected.items()):

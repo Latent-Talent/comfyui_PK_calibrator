@@ -17,6 +17,7 @@ from .rewrite_store import RewriteStore,RESUMABLE
 from .processing.scope import scoped_rewrite
 from .processing.rewrite import SYSTEM,user_message,parse_result,derived
 from .processing.semantic_pairs import FORMAT, INSTRUCTION
+from .processing.prompt_skills import compose, DEFAULT as DEFAULT_SKILL
 from .prompt_collector import library
 
 routes=PromptServer.instance.routes
@@ -66,7 +67,11 @@ def prepare(data):
     if mode_name not in ("custom",FORMAT):
         raise ValueError("Invalid rewrite preset.")
     cfg["rewrite_preset"]=mode_name
-    instruction=INSTRUCTION if mode_name==FORMAT else raw.get("instruction")
+    if mode_name==FORMAT:
+        instruction,skill=compose(INSTRUCTION,raw.get("anima_skill",DEFAULT_SKILL))
+        cfg["semantic_skill"]=skill
+    else:
+        instruction=raw.get("instruction")
     if not isinstance(instruction,str) or not instruction.strip() or len(instruction)>12000:
         raise ValueError("Enter an edit instruction (up to 12,000 characters).")
     cfg.update(instruction=instruction.strip(),max_tokens=number(raw,"max_tokens",512,32,8192),
@@ -161,7 +166,7 @@ def run_job(job,clip):
             if error=="cancelled":
                 finish(job,"cancelled","Paused; saved prompts are retained." if persistent else "Preview cancelled."); return
             if error is None:
-                outcome="success"; out=derived(row,modified,semantic=cfg.get("rewrite_preset")==FORMAT)
+                outcome="success"; out=derived(row,modified,semantic=cfg.get("rewrite_preset")==FORMAT,semantic_skill=cfg.get("semantic_skill"))
                 out["rewrite_attempts"]=previous_attempts+attempts
                 out["rewrite_max_output_tokens"]=budget
             elif cfg["failure"]=="keep":

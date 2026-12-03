@@ -39,7 +39,7 @@ def parse_result(text):
     if not value.strip() or len(value)>32000: raise ValueError("Invalid generated prompt length.")
     return value
 
-def derived(row,modified,semantic=False):
+def derived(row,modified,semantic=False,semantic_skill=None):
     original=row["prompt"]
     out=dict(row,prompt=modified,rewrite_changed=modified!=original)
     out.pop("prepared_split",None)
@@ -49,7 +49,7 @@ def derived(row,modified,semantic=False):
     out.pop("semantic_student_stats",None)
     out.pop("rewrite_failed",None)
     if semantic:
-        out["semantic_pair"]=pair(original,modified)
+        out["semantic_pair"]=pair(original,modified,semantic_skill)
         if "rating_bits" in row:out["semantic_student_rating_bits"]=row["rating_bits"]
         if "stats" in row:out["semantic_student_stats"]=row["stats"]
     if modified!=original:

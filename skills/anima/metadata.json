@@ -1,0 +1,28 @@
+{
+  "source": "https://huggingface.co/circlestone-labs/Anima#prompting",
+  "checked": "2026-12-03",
+  "default": "anima-official-v2",
+  "versions": [
+    {
+      "id": "anima-preservation-v1",
+      "label": "V1 — Preservation only",
+      "files": []
+    },
+    {
+      "id": "anima-official-v2",
+      "label": "V2 — Official Anima conventions",
+      "files": [
+        "prompting.md"
+      ]
+    },
+    {
+      "id": "anima-hybrid-v3",
+      "label": "V3 — Hybrid and relationship reinforcement (experimental)",
+      "files": [
+        "prompting.md",
+        "hybrid.md",
+        "examples.json"
+      ]
+    }
+  ]
+}

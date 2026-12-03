@@ -315,7 +315,12 @@ def prepare(library,data):
                 shortfall=cfg["total"]-count,
                 ready=(count==cfg["total"] and len(validation)==cfg["validation"]))
     if cfg.get("semantic_pairs"):
-        report["semantic_pairs"]=dict(format=FORMAT,excluded=excluded_pairs,
+        skills={}
+        for row in result:
+            skill=row["semantic_pair"].get("skill")
+            key=skill["id"]+"@"+skill["instruction_sha256"] if skill else "legacy-unversioned"
+            skills[key]=skills.get(key,0)+1
+        report["semantic_pairs"]=dict(format=FORMAT,excluded=excluded_pairs,skills=skills,
                                      changed=sum(r["semantic_pair"]["original"]!=r["semantic_pair"]["enhanced"] for r in result),
                                      unchanged=sum(r["semantic_pair"]["original"]==r["semantic_pair"]["enhanced"] for r in result))
     return result,report

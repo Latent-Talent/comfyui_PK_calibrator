@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { createProcessPanel } from "./prompt_processor.js?v=anima1";
+import { createProcessPanel } from "./prompt_processor.js?v=anima2";
 import { createPreparePanel } from "./prompt_prepare.js?v=anima1";
 import { createReview } from "./prompt_review.js?v=2";
 import { createCalibrate } from "./prompt_calibrate.js";

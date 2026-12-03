@@ -195,7 +195,8 @@ async def run(state,pairs):
                 refs=image_refs(history,outputs,state["id"])
                 complete=(history.get("status") or {}).get("completed") is True and len(refs)==len(outputs)
                 record=dict(index=index,pair_id=pair["original_sha256"],original=pair["original"],enhanced=pair["enhanced"],
-                            seed=seed,prompt_id=pid,images=refs,status="complete" if complete else "error",scores={})
+                            seed=seed,prompt_id=pid,images=refs,status="complete" if complete else "error",scores={},
+                            semantic_skill=pair.get("skill"))
                 if not complete:
                     record["error"]="Native workflow did not complete all variants. See ComfyUI history/console."
                 state["results"].append(record)
