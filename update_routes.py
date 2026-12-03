@@ -1,6 +1,10 @@
-"""Git update status and explicit installation routes; never restart ComfyUI."""
+"""Git update status, explicit installation and user-confirmed restart."""
 import asyncio
 import time
+import logging
+import os
+import sys
+import uuid
 from urllib.parse import urlsplit
 from aiohttp import web
 from server import PromptServer
@@ -11,6 +15,10 @@ routes=PromptServer.instance.routes
 lock=asyncio.Lock()
 cache=None
 checked_at=0.0
+boot_id=uuid.uuid4().hex
+restart_pending=False
+restart_error=None
+log=logging.getLogger(__name__)
 try:
     running_commit=updater.head()
 except updater.UpdateError:
@@ -98,7 +106,7 @@ async def perform(expected,latest):
                 return response(dict(error=str(exc),restart_required=gate.restart_required),409)
             gate.restart_required=True
             cache=dict(status="restart_required",installed=installed,running=running_commit,
-                       latest=latest,message="Update installed. Restart ComfyUI manually, then refresh the browser.")
+                       latest=latest,message="Update installed. Restart ComfyUI to load the new version.")
             checked_at=time.monotonic()
             return response(view(cache))
     finally:
@@ -126,3 +134,80 @@ async def install(request):
     gate.updating=True
     task=asyncio.create_task(perform(data["installed"],data["latest"]))
     return await asyncio.shield(task)
+
+
+def restart_blocker():
+    if gate.updating or active_work():
+        return "Wait for Dataset Manager jobs to finish."
+    queue=PromptServer.instance.prompt_queue
+    if queue is None or not hasattr(queue,"get_tasks_remaining"):
+        return "Cannot verify that the workflow queue is idle. Restart manually."
+    if queue.get_tasks_remaining():
+        return "Wait for all queued and running workflows to finish before restarting."
+    return None
+
+
+def restart_command():
+    argv=getattr(sys,"orig_argv",None)
+    if not sys.executable or not argv or len(argv)<2:
+        raise RuntimeError("Cannot reconstruct the Python launch command. Restart manually.")
+    # Preserve interpreter switches, -m, and all original ComfyUI flags.
+    return [sys.executable,*argv[1:]]
+
+
+def do_restart():
+    global restart_pending,restart_error
+    try:
+        blocker=restart_blocker()
+        if blocker:
+            raise RuntimeError(blocker)
+        command=restart_command()
+        log.info("Restarting ComfyUI at the user's request after extension update.")
+        for stream in (sys.stdout,sys.stderr):
+            try:
+                stream.flush()
+            except Exception:
+                pass
+        # The comfy-cli supervisor provides its own supported reboot protocol.
+        session=os.environ.get("__COMFY_CLI_SESSION__")
+        if session:
+            from pathlib import Path
+            Path(session+".reboot").touch()
+            os._exit(0)
+        os.execv(sys.executable,command)
+    except Exception as exc:
+        log.exception("Dataset Manager restart failed")
+        restart_pending=False
+        restart_error="Restart could not proceed. "+(str(exc) if isinstance(exc,RuntimeError) else "Restart ComfyUI manually and check the server console.")
+
+
+@routes.get("/pk_calibrator/update/restart-status")
+async def restart_status(request):
+    return response({"boot_id":boot_id,"pending":restart_pending,"error":restart_error})
+
+
+@routes.post("/pk_calibrator/update/restart")
+async def restart(request):
+    global restart_pending,restart_error
+    if not valid_request(request):
+        return response({"error":"Restart requests require same-origin JSON."},403)
+    try:
+        data=await request.json()
+        if not isinstance(data,dict) or data.get("confirm") is not True:
+            return response({"error":"Explicit restart confirmation is required."},400)
+    except (ValueError,TypeError):
+        return response({"error":"Invalid restart request."},400)
+    if not gate.restart_required or restart_pending:
+        return response({"error":"No pending update restart, or restart is already scheduled."},409)
+    blocker=restart_blocker()
+    if blocker:
+        return response({"error":blocker},409)
+    try:
+        restart_command()
+    except RuntimeError as exc:
+        return response({"error":str(exc)},409)
+    restart_pending=True
+    restart_error=None
+    # Give the HTTP response time to leave before replacing the process.
+    asyncio.get_running_loop().call_later(0.8,do_restart)
+    return response({"boot_id":boot_id,"pending":True},202)

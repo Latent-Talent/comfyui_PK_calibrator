@@ -6,6 +6,7 @@ export function createUpdater(parent,{el,request}){
     const check=el("button","Check",box);check.setAttribute("aria-label","Check Dataset Manager updates");
     check.title="Check for the latest official Dataset Manager commit.";
     const update=el("button","Update",box);update.classList.add("pk-update-install");update.hidden=true;
+    const restart=el("button","Restart ComfyUI",box);restart.classList.add("pk-update-install");restart.hidden=true;
     let state=null,busy=false,closed=false,timer=null;
     function render(s){
         state=s;
@@ -18,7 +19,9 @@ export function createUpdater(parent,{el,request}){
         indicator.title=detail;
         update.hidden=s.status!=="available";
         update.disabled=busy||!s.can_update;
-        update.title=s.can_update?"Install the official fast-forward update. Restart ComfyUI manually afterward.":detail;
+        update.title=s.can_update?"Install the official fast-forward update. Restart ComfyUI afterward.":detail;
+        restart.hidden=s.status!=="restart_required";restart.disabled=busy;
+        restart.title="Restart the ComfyUI server after saving workflows and finishing queued work.";
         check.hidden=s.status==="restart_required";
         check.disabled=busy;
     }
@@ -37,7 +40,7 @@ export function createUpdater(parent,{el,request}){
     update.onclick=async()=>{
         if(closed||busy||!state?.can_update||state.status!=="available")return;
         const s=state;
-        if(!confirm("Update Dataset Manager to "+s.latest.slice(0,7)+"?\n\nLocal changes will not be overwritten. ComfyUI must be restarted manually after the update."))return;
+        if(!confirm("Update Dataset Manager to "+s.latest.slice(0,7)+"?\n\nLocal changes will not be overwritten. ComfyUI must be restarted after the update."))return;
         busy=true;check.disabled=update.disabled=true;indicator.textContent="Updating…";indicator.dataset.state="updating";
         try{
             const result=await request("/update/install",{confirm:true,installed:s.installed,latest:s.latest});
@@ -53,6 +56,25 @@ export function createUpdater(parent,{el,request}){
                 queueMicrotask(()=>refresh(true));
             }
         }finally{busy=false;}
+    };
+    restart.onclick=async()=>{
+        if(closed||busy||state?.status!=="restart_required")return;
+        if(!confirm("Restart the ComfyUI server now?\n\nSave your workflows first. All queued and running workflows must be finished. The browser will refresh when the restarted server is detected."))return;
+        busy=true;restart.disabled=true;indicator.textContent="Restarting…";
+        try{
+            const reply=await request("/update/restart",{confirm:true});
+            const boot=reply.boot_id;
+            for(let attempt=0;attempt<60&&!closed;attempt++){
+                await new Promise(resolve=>setTimeout(resolve,2000));
+                let status;
+                try{status=await request("/update/restart-status");}catch{continue;}
+                if(status.boot_id&&status.boot_id!==boot){window.location.reload();return;}
+                if(status.error)throw Error(status.error);
+            }
+            if(!closed)throw Error("Restart was not detected. Refresh the browser or restart ComfyUI manually.");
+        }catch(e){
+            if(!closed){busy=false;render(state);alert(e.message||"Restart unavailable. Restart ComfyUI manually.");}
+        }finally{busy=false;if(!closed)restart.disabled=false;}
     };
     return {
         start(){if(closed)return;refresh();timer=setInterval(()=>refresh(),60000);},
