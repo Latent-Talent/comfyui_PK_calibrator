@@ -61,6 +61,9 @@ export function installModalInteraction(host,dialog,shade){
     if(typeof ResizeObserver!=="undefined")observer=new ResizeObserver(scheduleLayout);
     layout();
     window.addEventListener("resize",scheduleLayout,{signal});
+    // Sidebar rerenders and docking can move or replace the launcher.
+    const mutation=typeof MutationObserver!=="undefined"?new MutationObserver(scheduleLayout):null;
+    mutation?.observe(document.body,{childList:true,subtree:true});
     window.addEventListener("scroll",event=>{
         if(!event.composedPath().includes(host))scheduleLayout();
     },{capture:true,signal});
@@ -72,7 +75,15 @@ export function installModalInteraction(host,dialog,shade){
                 !node.closest("[hidden],[inert]")&&getComputedStyle(node).visibility!=="hidden");
     }
     function focusDialog(){
+        const active=host.shadowRoot.activeElement;
+        if(active&&dialog.contains(active))return;
         (focusables()[0]||dialog).focus({preventScroll:true});
+    }
+    // Prevent workflow-level pointer listeners from hijacking drag selection.
+    // Do not preventDefault: native selection, context menus and scrolling
+    // must remain available within the dialog.
+    for(const type of ["pointerdown","pointerup","pointermove","mousedown","mouseup","mousemove","click","dblclick","contextmenu","wheel","touchstart","touchmove","touchend","dragstart","dragend","selectstart"]){
+        dialog.addEventListener(type,event=>event.stopPropagation(),{signal});
     }
     // Bubble-phase isolation preserves input and component keydown handlers,
     // including autocomplete arrows, tab navigation and native text selection.
@@ -118,7 +129,7 @@ export function installModalInteraction(host,dialog,shade){
         focus:focusDialog,
         dispose(){
             if(disposed)return;
-            disposed=true;abort.abort();observer?.disconnect();
+            disposed=true;abort.abort();observer?.disconnect();mutation?.disconnect();
             if(frame)cancelAnimationFrame(frame);
             if(previous instanceof HTMLElement&&previous.isConnected)previous.focus({preventScroll:true});
         }

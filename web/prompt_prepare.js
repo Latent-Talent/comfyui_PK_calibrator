@@ -43,7 +43,26 @@ export function createPreparePanel(panel,{el,field,request}){
     const actions=el("div","",panel);actions.className="pk-actions";
     const preview=el("button","Preview coverage",actions),save=el("button","Prepare dataset",actions);
     const status=el("p","",panel);status.setAttribute("role","status");
-    const report=el("pre","",panel);report.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto";
+    const reportTools=el("div","",panel);reportTools.className="pk-head pk-report-tools";reportTools.hidden=true;
+    const copyReport=el("button","Copy report",reportTools);
+    const report=el("textarea","",panel);report.className="pk-prepare-report";report.readOnly=true;
+    report.spellcheck=false;report.wrap="soft";report.rows=8;report.hidden=true;
+    report.setAttribute("aria-label","Preparation preview report");
+    tip(copyReport,"Copy the entire preparation preview report.");
+    copyReport.onclick=async()=>{
+        const value=report.value;
+        if(!value)return;
+        try{
+            if(!navigator.clipboard?.writeText)throw new Error("Clipboard unavailable");
+            await navigator.clipboard.writeText(value);
+            if(report.value===value)copyReport.textContent="Copied";
+        }catch{
+            // Plain HTTP LAN deployments may not expose the Clipboard API.
+            report.focus({preventScroll:true});report.select();
+            try{copyReport.textContent=document.execCommand("copy")?"Copied":"Press Ctrl+C";}
+            catch{copyReport.textContent="Press Ctrl+C";}
+        }
+    };
     let items=[],busy=false,opened=false,closed=false,wordTimer=null,wordRevision=0,wordRunning=false,wordPending=false;
     const fmt=n=>Number(n).toLocaleString();
     const pct=(n,d)=>d?(100*n/d).toFixed(1)+"%":"0.0%";
@@ -56,7 +75,7 @@ export function createPreparePanel(panel,{el,field,request}){
         session.ratings=ratings.reduce((mask,[input,bit])=>input.checked?mask|bit:mask,0);
     }
     function clearPreview(){
-        report.textContent="";
+        report.value="";report.hidden=true;reportTools.hidden=true;copyReport.textContent="Copy report";
         status.textContent="";verified=null;
     }
     function invalidateCapacity(){capacities=null;uniqueCapacity=0;plan=null;showComposition();}
@@ -238,7 +257,8 @@ export function createPreparePanel(panel,{el,field,request}){
             "Source types: "+JSON.stringify(r.after.sources),"Ratings: "+JSON.stringify(r.after.ratings),
             r.shortfall?"Shortfall: "+r.shortfall+" — adjust tags, source allocations or total before saving.":"",
             "", "Lexical coverage only; semantic vectors and activation caching are not yet available."];
-        report.textContent=lines.join("\n");
+        report.value=lines.join("\n");report.rows=Math.min(14,Math.max(5,lines.length));
+        report.hidden=false;reportTools.hidden=false;copyReport.textContent="Copy report";report.scrollTop=0;
     }
     async function run(commit){
         if(busy)return;

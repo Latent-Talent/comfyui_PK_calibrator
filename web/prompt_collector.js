@@ -71,6 +71,11 @@ function openCollector() {
       .pk-prompt-collector[open]{display:flex;flex-direction:column}
       .pk-modal-shade{position:absolute;inset:0;background:rgba(0,0,0,.55);pointer-events:auto;touch-action:none}
       .pk-prompt-collector:focus{outline:none}
+      .pk-prompt-collector,.pk-prompt-collector :is(input,textarea,pre,p,code,.pk-review-text){-webkit-user-select:text;user-select:text}
+      .pk-prompt-collector :is(button,summary,select){-webkit-user-select:none;user-select:none}
+      .pk-prompt-collector textarea.pk-prepare-report{font:12px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;min-height:80px;max-height:300px;overflow:auto;resize:vertical;background:var(--pk-panel);cursor:text}
+      .pk-prompt-collector .pk-report-tools{margin:4px 0;justify-content:flex-end}
+      .pk-prompt-collector .pk-report-tools button{font-size:12px;padding:4px 8px;min-height:28px}
       .pk-prompt-collector[data-theme=light]{color-scheme:light;--pk-bg:var(--comfy-menu-bg,#fafafa);--pk-text:var(--input-text,#252525);--pk-input:var(--comfy-input-bg,#fff);--pk-border:var(--border-color,#c3c3c3);--pk-muted:var(--descrip-text,#595959);--pk-panel:var(--comfy-input-bg,#f2f2f2);--pk-error:var(--error-text,#a52424);--pk-focus:#246a9c}
       .pk-prompt-collector h2,.pk-prompt-collector h3{font-size:15px;line-height:1.3;font-weight:600;margin:0 0 8px}
       .pk-prompt-collector h4{font-size:14px;line-height:1.3;margin:8px 0;font-weight:600}
