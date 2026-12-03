@@ -106,6 +106,8 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
     sl, tl = parse_layers(source_layers), parse_layers(target_layers)
     if preset == "krea2" and not tl and sl and (not sl.startswith("[") or len(json.loads(sl)) != 12):
         raise ValueError("Default Krea2 needs 12 source taps; use auto or a 12-element list.")
+    if preset=="anima" and (concat_source_layers or sl not in (None,"last") or tl not in (None,"last")):
+        raise ValueError("Anima requires the last layer on both encoders, without concatenation.")
     if preset=="flux3":
         from .pk_calibration.flux3 import LAYERS
         if tl and (not tl.startswith("[") or json.loads(tl)!=list(LAYERS)):

@@ -2,7 +2,7 @@
 
 An application-wide prompt dataset manager and local-model Plato Key calibration extension for ComfyUI. It helps use a larger, more capable language model as a replacement text encoder for supported diffusion architectures, by fitting a Plato Key that maps the source encoder's hidden states into the representation expected by the original target encoder.
 
-Supported calibration presets: **Krea 2**, **MOSS-Image** and experimental **FLUX.3 (text only)**. The dataset manager is independent of the diffusion architecture.
+Supported calibration presets: **Krea 2**, **MOSS-Image**, experimental **FLUX.3 (text only)** and experimental **Anima (text only)**. The dataset manager is independent of the diffusion architecture.
 
 Requires a recent [ComfyUI](https://github.com/Comfy-Org/ComfyUI) with compatible native model loading and custom extension support. The LLM rewriting feature also requires native text generation (TextGenerateV2).
 
@@ -89,3 +89,7 @@ Open Dataset Manager to check for updates. When an update is available, click Up
 ### Self-contained inference
 
 Use Load CLIP → **Plato Key — Patch CLIP (Calibrator)** → CLIP Text Encode. Choose a key under `models/plato_keys/` and leave target architecture on Auto. The separate Load Plato Key, Patch CLIP, Encode, Apply, Compose and Compare nodes are also available under `conditioning/Plato Key Calibrator`. Their IDs use `pk_calibrator.*`. Replace old workflow nodes with these new nodes before removing the original extension. Existing key files do not need conversion. Do not remove any models or saved prompt data. The original extension is optional, not imported or discovered by this one. See [attribution and license](pk_calibration/THIRD_PARTY.md).
+
+### Anima (experimental)
+
+Select architecture `anima`, native Qwen3-0.6B as the target encoder (auto / stable_diffusion loader), and a plain single-stream Qwen source (e.g. Qwen3.5 using qwen_image). Leave both layer settings on Auto or Last, and leave concatenation off. The key maps raw-prompt final hidden states to 1024-dimensional pre-adapter Qwen states; the native Anima T5 tokenizer independently supplies token IDs and prompt weights. The diffusion model's original LLM adapter remains in place. Use Patch CLIP (Calibrator) followed by standard CLIP Text Encode, or Plato Key Encode (Calibrator). Bare Apply requires existing valid Anima T5 metadata. Direct tensor-only encode calls are intentionally unsupported because they lose T5 metadata. Textual inversion and multimodal input are not supported. Actual calibration quality and sampling require testing with native Anima weights.

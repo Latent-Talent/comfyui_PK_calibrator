@@ -19,7 +19,7 @@ import torch
 import torch.nn.functional as F
 
 from .format import PlatoKey
-from . import flux3
+from . import flux3, anima
 
 log = logging.getLogger("plato_keys")
 _EPS = 1e-8
@@ -228,6 +228,8 @@ def apply_conditioning(
             # The native target returns no attention mask; the DiT attends to padding.
             new_meta.pop("attention_mask",None)
             new_meta["pooled_output"]=None
+        if key.meta.target_preset == "anima":
+            anima.finalize(mapped, new_meta)
         out.append([mapped, new_meta])
     return out
 

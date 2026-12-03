@@ -9,6 +9,8 @@ class LocalRegistryTests(unittest.TestCase):
     def test_auto(self):
         self.assertEqual(resolve_target(self.key("krea2",(12,2560,5120),True)),"krea2")
         self.assertEqual(resolve_target(self.key("moss_image",(4096,5120),False)),"moss_image")
+        self.assertEqual(resolve_target(self.key("anima",(1024,5120),False)),"anima")
+        with self.assertRaises(ValueError): resolve_target(self.key("anima",(4096,5120),False))
         self.assertEqual(resolve_target(self.key("unknown",(2560,5120),False)),"Generic")
     def test_mismatch(self):
         key=self.key("krea2",(12,2560,5120),True)

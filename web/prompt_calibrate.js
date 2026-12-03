@@ -34,7 +34,7 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
     select(modelsBox,"source","Replacement source encoder",[],"Larger compatible encoder to align.");
     select(modelsBox,"target","Original target encoder",[],"Original encoder expected by the diffusion model.");
     const modelGrid=grid(modelsBox);
-    select(modelGrid,"preset","Architecture",["krea2","moss_image","flux3"],"Diffusion model architecture, not the source LLM architecture.");
+    select(modelGrid,"preset","Architecture",["krea2","moss_image","flux3","anima"],"Diffusion model architecture, not the source LLM architecture.");
     select(modelGrid,"source_clip_type","Source CLIP type",[],"Native loader type for source.");
     select(modelGrid,"target_clip_type","Target CLIP type",[],"Auto uses architecture default.");
     const refresh=el("button","Refresh models and datasets",modelsBox);

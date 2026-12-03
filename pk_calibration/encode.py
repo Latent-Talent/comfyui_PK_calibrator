@@ -22,7 +22,7 @@ import torch
 
 from .apply import NORM_MATCH_OFF, apply_conditioning
 from .format import PlatoKey
-from . import flux3
+from . import flux3, anima
 
 log = logging.getLogger("plato_keys")
 
@@ -254,6 +254,12 @@ def encode_with_key(
     if clip is None:
         raise ValueError("PlatoKeyEncode requires a valid CLIP text encoder input.")
 
+    if key.meta.target_preset == "anima":
+        patched = patch_clip_with_key(clip, key, contrast=contrast, scale_multiplier=scale_multiplier,
+                                     norm_match=norm_match, honor_key_template=honor_key_template,
+                                     honor_key_layer=honor_key_layer, transform_pooled=transform_pooled)
+        return patched.encode_from_tokens_scheduled(patched.tokenize(text))
+
     work_clip = clip.clone() if hasattr(clip, "clone") else clip
     layer_spec = parse_source_layer(key.meta.source_layer) if honor_key_layer else None
     override_ln: bool | None = None
@@ -319,6 +325,15 @@ def patch_clip_with_key(
     patched = clip.clone() if hasattr(clip, "clone") else clip
     patched._pk_calibrator_patched=True
     is_flux=key.meta.target_preset=="flux3"
+    is_anima=key.meta.target_preset=="anima"
+    if is_anima:
+        from .registry import resolve_target
+        from comfy.text_encoders.anima import T5XXLTokenizer
+        resolve_target(key,"anima")
+        anima.validate_source(patched)
+        if not honor_key_template or not honor_key_layer or key.meta.source_template or key.meta.source_layer != "last":
+            raise ValueError("Anima requires the calibrated raw prompt and last source layer.")
+        t5 = T5XXLTokenizer()
     if is_flux:
         flux3.validate_source(patched)
         source_pad=flux3.pad_id(patched)
@@ -337,6 +352,8 @@ def patch_clip_with_key(
     state = {"active": False}
 
     def _tokenize(self, text, *args, **kwargs):
+        if is_anima:
+            return anima.tokenize(self, t5, text, *args, **kwargs)
         if honor_key_template and isinstance(text, str):
             text = format_prompt_for_key(text, key, honor_template=True)
         tokens=orig_tokenize(text,*args,**kwargs)
@@ -357,6 +374,8 @@ def patch_clip_with_key(
             return orig_encode_scheduled(tokens, *args, **kwargs)
         if is_flux:
             tokens=flux3.pad_tokens(tokens,source_pad)
+        if is_anima:
+            tokens, anima_meta = anima.split_tokens(tokens)
         state["active"] = True
         prev_layer_idx = _prepare_layer(self)
         cond_stage = getattr(self, "cond_stage_model", None)
@@ -368,6 +387,8 @@ def patch_clip_with_key(
                 self.clip_layer(prev_layer_idx)
             state["active"] = False
 
+        if is_anima:
+            conditioning = anima.attach(conditioning, anima_meta)
         if honor_key_template and key.meta.strip_prefix_mode:
             conditioning = _strip_prefix_conditioning(conditioning, tokens, key.meta.strip_prefix_mode)
         return apply_conditioning(
@@ -384,6 +405,10 @@ def patch_clip_with_key(
             return orig_encode(tokens, return_pooled=return_pooled, return_dict=return_dict, **kwargs)
         if is_flux:
             tokens=flux3.pad_tokens(tokens,source_pad)
+        if is_anima:
+            if not return_dict:
+                raise ValueError("Anima conditioning requires return_dict=True to carry T5 metadata; use scheduled encoding.")
+            tokens, anima_meta = anima.split_tokens(tokens)
         state["active"] = True
         prev_layer_idx = _prepare_layer(self)
         cond_stage = getattr(self, "cond_stage_model", None)
@@ -396,8 +421,11 @@ def patch_clip_with_key(
             state["active"] = False
 
         if return_dict and isinstance(result, dict):
+            result = dict(result)
             cond = result.pop("cond")
             wrapped = [[cond, result]]
+            if is_anima:
+                wrapped = anima.attach(wrapped, anima_meta)
             if honor_key_template and key.meta.strip_prefix_mode:
                 wrapped = _strip_prefix_conditioning(wrapped, tokens, key.meta.strip_prefix_mode)
             mapped = apply_conditioning(
