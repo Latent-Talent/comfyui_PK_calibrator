@@ -80,5 +80,3 @@ LLM save jobs checkpoint successful prompts individually. Automatic retries use 
 Process now has independent CPU and GPU modes: GPU rewrite receives the filtered selection directly without CPU cleaning. Review provides read-only filtered browsing, text search, sorting, pagination and metadata, including committed rows of incomplete rewrite sets.
 
 The modal uses locally bundled [Pico CSS 2.1.1](https://picocss.com/) (MIT), isolated in a shadow root so ComfyUI and unrelated extensions retain their own styles. Calibration and rewrite share one exclusive worker reservation. No synthetic workflow is submitted.
-
-Calibration defaults to native execution on ComfyUI's reserved worker, so compatible memory monitors can inspect real loaded encoder residency. Advanced → Execution mode → Isolated subprocess retains the previous behavior (memory appears as external/other). No model registry placeholders are created.

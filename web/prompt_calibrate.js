@@ -4,7 +4,7 @@ const session={source:"",target:"",preset:"krea2",source_clip_type:"qwen_image",
     prompt_set:"(none)",quality:"quick test",method:"ridge",num_prompts:2000,val_prompts:150,batch_size:1,
     max_length:256,save_dtype:"fp16",seed:42,output_name:"",source_layers:"",target_layers:"",concat_source_layers:false,
     lora_rank:64,lora_epochs:3,lora_lr:.0001,lora_batch:256,lora_device:"auto",
-    custom_prompts:"",prompts_file:"",cache_directory:"",append_hf_prompts:false,execution_mode:"native"};
+    custom_prompts:"",prompts_file:"",cache_directory:"",append_hf_prompts:false};
 export function createCalibrate(panel,{el,field,request,toolbar}){
     el("h3","Calibrate Plato Keys",panel);
     el("p","Fit a replacement text encoder to the original encoder's conditioning space. No workflow is needed.",panel);
@@ -68,8 +68,6 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
     str(advanced,"target_layers","Target layer taps","Blank/auto or compatible override.");
     check(advanced,"concat_source_layers","Concatenate source layer taps","Only compatible single-layer targets; not default Krea 2.");
     str(advanced,"cache_directory","Temporary cache directory","Server scratch path; temporary, not persistent activations.");
-    const execution=select(advanced,"execution_mode","Execution mode",["native","isolated"],"Native uses the real ComfyUI model manager and exposes encoder residency to compatible memory monitors. Isolated uses the original separate Python process. Native cancellation is cooperative.");
-    for(const o of execution.options)o.textContent=o.value==="native"?"Native (memory monitor support)":"Isolated subprocess";
     str(panel,"output_name","Output key prefix","Optional safe output prefix; unique output directory is automatic.");
     const actions=el("div","",panel);actions.className="pk-actions";
     const start=el("button","Start calibration",actions),stop=el("button","Cancel calibration",actions);

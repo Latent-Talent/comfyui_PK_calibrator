@@ -4,7 +4,7 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-def main(argv=None,*,upstream_module=None,scratch=None,check=lambda:None,emit=print):
+def main():
     p=argparse.ArgumentParser(add_help=False)
     p.add_argument("--upstream", required=True)
     p.add_argument("--rank", type=int, default=64)
@@ -12,18 +12,16 @@ def main(argv=None,*,upstream_module=None,scratch=None,check=lambda:None,emit=pr
     p.add_argument("--lr", type=float, default=1e-4)
     p.add_argument("--train-batch", type=int, default=256)
     p.add_argument("--fit-device", choices=["auto","cpu","cuda"], default="auto")
-    cfg, argv=p.parse_known_args(argv)
-    if upstream_module is None:
-        sys.path.insert(0,cfg.upstream)
-        sys.argv=[sys.argv[0]]
-        from scripts import calibrate_comfy as upstream
-    else: upstream=upstream_module
+    cfg, argv=p.parse_known_args()
+    sys.path.insert(0,cfg.upstream)
+    sys.argv=[sys.argv[0]]
+    from scripts import calibrate_comfy as upstream
     from plato_keys.format import load_key, save_key
     from safetensors.torch import save_file
     args=upstream.parse_args(argv)
     device=("cuda" if torch.cuda.is_available() else "cpu") if cfg.fit_device=="auto" else cfg.fit_device
     dtype={"fp16":torch.float16,"bf16":torch.bfloat16,"fp32":torch.float32}[args.save_dtype]
-    with tempfile.TemporaryDirectory(prefix="plato_residual_",dir=scratch) as tmp:
+    with tempfile.TemporaryDirectory(prefix="plato_residual_") as tmp:
         original_stats=upstream.SufficientStats
         original_fit=upstream._fit_multilayer_and_export
         instances=[]
@@ -35,7 +33,6 @@ def main(argv=None,*,upstream_module=None,scratch=None,check=lambda:None,emit=pr
                 self.files=[]
                 instances.append(self)
             def update(self,x,y,*a,**kw):
-                check()
                 path=self.directory/f"{len(self.files):07d}.pt"
                 torch.save((x.detach().cpu().half(),y.detach().cpu().half()),path)
                 self.files.append(path)
@@ -67,7 +64,6 @@ def main(argv=None,*,upstream_module=None,scratch=None,check=lambda:None,emit=pr
                 def score(weight,xs,ys):
                     error=energy=cos=0.; n=0
                     for x,y in zip(xs.split(cfg.train_batch),ys.split(cfg.train_batch)):
-                        check()
                         x,y=x.to(device=device,dtype=torch.float32),y.to(device=device,dtype=torch.float32)
                         pred=F.linear(x-mx,weight)+my
                         error+=(pred-y).square().sum().item()
@@ -83,7 +79,6 @@ def main(argv=None,*,upstream_module=None,scratch=None,check=lambda:None,emit=pr
                         for file in files:
                             x,y=torch.load(file,map_location="cpu",weights_only=True)
                             for ix in torch.randperm(len(x)).split(cfg.train_batch):
-                                check()
                                 xx=x[ix].to(device=device,dtype=torch.float32)-mx
                                 yy=y[ix].to(device=device,dtype=torch.float32)
                                 opt.zero_grad(set_to_none=True)
@@ -98,7 +93,7 @@ def main(argv=None,*,upstream_module=None,scratch=None,check=lambda:None,emit=pr
                             m=score(candidate,vx[:cut],vy[:cut])
                             if m["rel_l2"]<best["rel_l2"]:
                                 best=m; ba=a.detach().clone(); bb=b.detach().clone(); selected=epoch+1
-                        emit(f"[lora] {i*cfg.epochs+epoch+1}/{len(stats_per_layer)*cfg.epochs} epochs",flush=True)
+                        print(f"[lora] {i*cfg.epochs+epoch+1}/{len(stats_per_layer)*cfg.epochs} epochs",flush=True)
                 with torch.no_grad():
                     candidate=(w+bb@ba).to(dtype).float()
                     reports.append({"layer":i,"selected_epoch":selected,"selection_ridge":baseline,"selection_lora":best,
@@ -118,11 +113,7 @@ def main(argv=None,*,upstream_module=None,scratch=None,check=lambda:None,emit=pr
             return summary
         upstream.SufficientStats=RecordingStats
         upstream._fit_multilayer_and_export=fit
-        try:
-            return upstream.main(argv)
-        finally:
-            upstream.SufficientStats=original_stats
-            upstream._fit_multilayer_and_export=original_fit
+        return upstream.main(argv)
 
 if __name__=="__main__":
     raise SystemExit(main())

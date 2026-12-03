@@ -108,7 +108,7 @@ The **Calibration presets** section offers built-in Quick test, Production, Exte
 
 ## Execution and outputs
 
-By default, calibration executes an isolated instance of the upstream calibration module inside the ComfyUI server on the reserved worker. Its real source and target CLIP model patchers enter native model management as they load. This enables loaded-model monitoring, including aimdo residency. Temporary directories and calibration-specific hooks are scoped to the operation. Advanced → Execution mode → Isolated subprocess uses the original process-based runner, with independent memory accounting and forceful subprocess termination. Both modes preserve the key fitting engine and output layout. Native cancellation is cooperative, and a long noninterruptible GPU or linear-algebra operation may need to finish before release.
+The runner launches upstream calibration in a subprocess using the ComfyUI Python interpreter. It unloads cached models first, passes temporary directories through TMPDIR/TEMP/TMP, captures progress/logs and terminates the child on interruption. This is separate from the in-process LLM rewriting path.
 
 Successful jobs publish a unique directory under models/plato_keys/<preset>/ with key files, metrics and calibration.log. Logs (including failed runs) are also retained under output/plato_calibration_logs/. Temporary scratch and staging directories are cleaned after the job. The Calibrate tab displays:
 
@@ -127,8 +127,4 @@ Start with a small known dataset. Compare the baseline target encoder and the re
 
 [Back to Dataset Manager](dataset-manager.md) · [Troubleshooting](troubleshooting.md)
 
-Click Start calibration. The current workflow finishes first; the same worker reservation used by rewriting prevents any other Dataset Manager GPU job from running simultaneously. Progress, recent log lines, metrics and key paths appear in the modal; Cancel calibration is also visible in the sticky toolbar. Closing the modal leaves work running, and reopening restores the current job. Calibration is not resumable after a server restart; incomplete outputs are not published. Existing node-based workflows must remove the old calibration node. Use the upstream inference nodes to load/use the exported key.
-
-### Memory monitoring
-
-Native mode exposes actual loaded encoders to monitors reading ComfyUI current_loaded_models. The source and target are encoded sequentially; do not expect both to remain loaded. Fitting statistics, activations and residual tensors are not individual registered model weights and may still count as other memory. Some monitors display the model class rather than the checkpoint filename. The Kijai MemoryVisualization direct unload and watermark endpoints are blocked while a Dataset Manager worker reservation is active; avoid other external unload controls until the operation finishes. Isolated mode is available if your upstream version or native environment is incompatible.
+Click Start calibration. The current workflow finishes first; the same worker reservation used by rewriting prevents any other Dataset Manager GPU job from running simultaneously. Progress, recent log lines, metrics and key paths appear in the modal; Cancel calibration is also visible in the sticky toolbar. Closing the modal leaves work running, and reopening restores the current job. Calibration is not resumable after a server restart; incomplete subprocess outputs are not published. Existing node-based workflows must remove the old calibration node. Use the upstream inference nodes to load/use the exported key.
