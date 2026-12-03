@@ -293,3 +293,6 @@ The header automatically checks for updates to the currently checked-out officia
 
 ### Branch selector
 The header branch selector immediately to the right of Check lists official remote branches, with the installed branch selected. Selecting a different branch asks for confirmation and switches only a clean checkout with idle workflows and Dataset Manager jobs. Destination branches with local-only commits or divergence are refused. Updates follow the selected branch, and any successful switch requires a restart. Check refreshes the branch list. No branch is created on GitHub by this UI.
+
+### Experimental Anima semantic pairs (anima branch)
+In Process choose GPU — LLM modification, then the Anima — semantic prompt pairs rewrite preset. Preview several results and save a new dataset. Each successful rewrite stores the original student prompt and enhanced teacher prompt with content hashes; unchanged successful results are valid controls. Failed fallback rows are not pairs. In Prepare enable Anima semantic pairs only and add the resulting datasets. Eligibility, source quotas, tags and deduplication use the original prompt, while both texts are exported in the immutable snapshot. Ratings refer to the original input only. Standard prepared calibration refuses semantic snapshots until adapter-aware training is implemented. See docs/anima-semantic.md.

@@ -4,6 +4,7 @@ import hashlib
 import random
 from .pipeline import normalized, words, length_bin, popularity, summary
 from .word_tags import WordTags, word_tag_configuration
+from .semantic_pairs import student_row, FORMAT
 
 PRESETS = {
     "Balanced lengths": {"balance": True, "popular": False},
@@ -50,6 +51,9 @@ def config(data):
     if out["max_words"] and out["max_words"] < out["min_words"]:
         raise ValueError("Maximum words must be at least minimum words.")
     out["word_tags"]=word_tag_configuration(data)
+    semantic=data.get("semantic_pairs",False)
+    if type(semantic) is not bool: raise ValueError("Invalid semantic pair mode.")
+    if semantic: out["semantic_pairs"]=True
     if "allocation" in data:
         raw=data["allocation"]
         if not isinstance(raw,dict) or set(raw)!=set(weights):
@@ -146,8 +150,9 @@ def inspect_words(library,data):
     for name,rows in source_rows(library,cfg):
         unique=set()
         for row in rows:
-            if pool.accept(row):
-                unique.add(normalized(row["prompt"]))
+            candidate=student_row(row) if cfg.get("semantic_pairs") else row
+            if candidate is not None and pool.accept(candidate):
+                unique.add(normalized(candidate["prompt"]))
         capacities[name]=len(unique)
     return {"word_search":pool.tags.search_result(),"word_filter":pool.coverage(),
             "eligible_by_set":capacities}
@@ -245,10 +250,16 @@ def prepare(library,data):
     all_unique={}
     eligible_counts={}
     size=0
+    excluded_pairs=0
     for name,rows in source_rows(library,cfg):
         size+=len(rows)
         candidates=[]
         for row in rows:
+            if cfg.get("semantic_pairs"):
+                row=student_row(row)
+                if row is None:
+                    excluded_pairs+=1
+                    continue
             if pool.accept(row):
                 candidates.append(row)
                 all_unique.setdefault(normalized(row["prompt"]),row)
@@ -303,4 +314,8 @@ def prepare(library,data):
                 vocabulary_retention=round(100*after["vocabulary"]/max(1,before["vocabulary"]),2),
                 shortfall=cfg["total"]-count,
                 ready=(count==cfg["total"] and len(validation)==cfg["validation"]))
+    if cfg.get("semantic_pairs"):
+        report["semantic_pairs"]=dict(format=FORMAT,excluded=excluded_pairs,
+                                     changed=sum(r["semantic_pair"]["original"]!=r["semantic_pair"]["enhanced"] for r in result),
+                                     unchanged=sum(r["semantic_pair"]["original"]==r["semantic_pair"]["enhanced"] for r in result))
     return result,report

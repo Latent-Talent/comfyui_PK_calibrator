@@ -3,7 +3,7 @@ import {createWordTags} from "./prompt_word_tags.js";
 import {allocate} from "./prepare_allocation.js?v=2";
 import {availableDatasets} from "./prepare_dataset_picker.js";
 // Application-wide preparation settings persist in the open browser session.
-const session={weights:Object.create(null),locks:Object.create(null),preferences:null,name:"",preset:"Balanced lengths",total:"2000",validation:"150",
+const session={weights:Object.create(null),locks:Object.create(null),preferences:null,name:"",preset:"Balanced lengths",semantic_pairs:false,total:"2000",validation:"150",
                seed:"42",min_words:"1",max_words:"0",ratings:31,include_unknown:true,balance:true,popular:false};
 
 export function createPreparePanel(panel,{el,field,request}){
@@ -41,8 +41,9 @@ export function createPreparePanel(panel,{el,field,request}){
         const wrap=el("label","",parent);wrap.style.cssText="flex-direction:row;align-items:center";
         const input=el("input","",wrap);input.type="checkbox";input.checked=checked;el("span",label,wrap);return fieldTip(input,help[label]);
     }
-    for(const [key,label] of [["balance","Balance word-length buckets"],["popular","Prefer popular prompts"],["include_unknown","Include unrated prompts"]])
+    for(const [key,label] of [["semantic_pairs","Anima semantic pairs only"],["balance","Balance word-length buckets"],["popular","Prefer popular prompts"],["include_unknown","Include unrated prompts"]])
         toggles[key]=checkbox(grid,label,session[key]);
+    fieldTip(toggles.semantic_pairs,"Keep only valid Anima semantic rewrite pairs. All allocation, filtering and deduplication use the original student prompt; the enhanced teacher prompt is retained.");
     const ratingBox=el("fieldset","",panel);const legend=el("legend","Content ratings",ratingBox);
     tip(legend,"Allow selected saved rating categories in the prepared dataset. Unrated records are controlled separately. All recorded rating bits must be selected for a record to qualify.");
     const ratingRow=el("div","",ratingBox);ratingRow.style.cssText="display:flex;flex-wrap:wrap;gap:12px";
@@ -95,7 +96,7 @@ export function createPreparePanel(panel,{el,field,request}){
         remember();
         return {sources:Object.entries(session.weights).map(([name,weight])=>({name,weight})),
             min_words:Number(numbers.min_words.value),max_words:Number(numbers.max_words.value),
-            include_unknown:toggles.include_unknown.checked,ratings:session.ratings,...wordTags.settings()};
+            include_unknown:toggles.include_unknown.checked,semantic_pairs:toggles.semantic_pairs.checked,ratings:session.ratings,...wordTags.settings()};
     }
     function renderWordCoverage(r){
         wordCoverage.textContent=fmt(r.after_unique)+" / "+fmt(r.before_unique)+
@@ -319,7 +320,7 @@ export function createPreparePanel(panel,{el,field,request}){
     refreshButton.onclick=refresh;
     const controls=[name,preset,...Object.values(numbers),...Object.values(toggles),...ratings.map(([input])=>input)];
     for(const input of controls)input.addEventListener("input",()=>{remember();if(input!==name){clearPreview();showComposition();}});
-    for(const input of [numbers.min_words,numbers.max_words,toggles.include_unknown,...ratings.map(([i])=>i)])
+    for(const input of [numbers.min_words,numbers.max_words,toggles.include_unknown,toggles.semantic_pairs,...ratings.map(([i])=>i)])
         input.addEventListener("input",()=>{clearPreview();scheduleWords(true);});
     for(const k of ["balance","popular"])toggles[k].addEventListener("change",()=>{preset.value="Custom";remember();});
     preset.onchange=()=>{
@@ -330,7 +331,7 @@ export function createPreparePanel(panel,{el,field,request}){
         remember();clearPreview();showComposition();
     };
     function render(r){
-        const lines=["Candidate memberships: "+r.candidate_memberships.toLocaleString(),
+        const lines=[...(r.semantic_pairs?["Anima semantic pairs · "+fmt(r.semantic_pairs.changed)+" enhanced · "+fmt(r.semantic_pairs.unchanged)+" unchanged · "+fmt(r.semantic_pairs.excluded)+" invalid or unpaired memberships excluded","Filters and deduplication use the original student prompt.",""]:[]),"Candidate memberships: "+r.candidate_memberships.toLocaleString(),
             "Eligible unique prompts: "+r.eligible_unique.toLocaleString(),
             "Word-tag pool: "+fmt(r.word_filter.after_unique)+" / "+fmt(r.word_filter.before_unique)+
                 " unique prompts retained ("+fmt(r.word_filter.retained_pct)+"%)",
@@ -368,7 +369,7 @@ export function createPreparePanel(panel,{el,field,request}){
             const r=await request(commit?"/prepare/save":"/prepare/preview",data);
             if(closed)return;
             verified=r;capacities=r.eligible_by_set;uniqueCapacity=r.eligible_unique;render(r);renderWordCoverage(r.word_filter);
-            status.textContent=commit?"Saved "+r.saved+". Refresh prompt_set on the calibrator to select it.":r.ready?"Preview ready. No dataset saved.":"Requested composition cannot be satisfied.";
+            status.textContent=commit?"Saved "+r.saved+(r.semantic_pairs?". Semantic snapshot ready for teacher benchmarking; semantic training is not implemented yet.":". Refresh prompt_set on the calibrator to select it."):r.ready?"Preview ready. No dataset saved.":"Requested composition cannot be satisfied.";
             if(commit){const data=await request("/sets");if(!closed)updateSets(data.sets);}
         }catch(error){if(!closed)status.textContent=error.message;}
         finally{

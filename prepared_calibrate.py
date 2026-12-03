@@ -13,6 +13,8 @@ def prepared_prompts(num_prompts=3000, *, prompts_file=None, include_domain_mix=
             if line.strip(): rows.append(json.loads(line))
     if len(rows)!=num_prompts:
         raise ValueError("Prepared snapshot count does not match calibration settings.")
+    if any(row.get("prepared_semantic_pair") is True for row in rows):
+        raise ValueError("This is an Anima semantic-pair snapshot. Standard calibration does not train semantic distillation; choose a normal prepared dataset.")
     values=[row["prompt"] for row in rows]
     if len(set(" ".join(v.casefold().split()) for v in values))!=len(values):
         raise ValueError("Prepared snapshot contains duplicate prompts.")

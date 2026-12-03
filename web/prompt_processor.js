@@ -1,5 +1,5 @@
 import { help, fieldTip } from "./setting_help.js";
-import { createRewrite } from "./prompt_rewrite.js";
+import { createRewrite } from "./prompt_rewrite.js?v=anima1";
 import { createScope } from "./prompt_scope.js";
 // Independent, CPU-only processing panel.
 const session = {

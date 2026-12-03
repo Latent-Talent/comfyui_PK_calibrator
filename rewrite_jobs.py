@@ -16,6 +16,7 @@ from .worker_reservation import WorkerReservation
 from .rewrite_store import RewriteStore,RESUMABLE
 from .processing.scope import scoped_rewrite
 from .processing.rewrite import SYSTEM,user_message,parse_result,derived
+from .processing.semantic_pairs import FORMAT, INSTRUCTION
 from .prompt_collector import library
 
 routes=PromptServer.instance.routes
@@ -61,7 +62,11 @@ def prepare(data):
         raise ValueError("Choose an installed LLM, compatible CLIP type and device.")
     if cfg["mtp"] not in ("auto","off","2","3","4","5") or cfg["failure"] not in ("abort","keep","skip"):
         raise ValueError("Invalid generation settings.")
-    instruction=raw.get("instruction")
+    mode_name=raw.get("rewrite_preset","custom")
+    if mode_name not in ("custom",FORMAT):
+        raise ValueError("Invalid rewrite preset.")
+    cfg["rewrite_preset"]=mode_name
+    instruction=INSTRUCTION if mode_name==FORMAT else raw.get("instruction")
     if not isinstance(instruction,str) or not instruction.strip() or len(instruction)>12000:
         raise ValueError("Enter an edit instruction (up to 12,000 characters).")
     cfg.update(instruction=instruction.strip(),max_tokens=number(raw,"max_tokens",512,32,8192),
@@ -75,6 +80,10 @@ def prepare(data):
         name=name.strip()
         if library().exists(name): raise ValueError("Output set already exists. Resume its saved rewrite in Process, or choose a new name.")
     rows,report=scoped_rewrite(data)
+    if mode_name==FORMAT:
+        rows=[row for row in rows if isinstance(row.get("prompt"),str) and 0<len(row["prompt"])<=32000]
+        # No history: each teacher must depend only on its own student prompt.
+        cfg["previous_count"]=0
     if not rows: raise ValueError("No nonblank prompts match the selection.")
     if mode=="preview": rows=rows[:cfg["preview_count"]]
     return dict(cfg=cfg,rows=[(i,row,0,"pending") for i,row in enumerate(rows)],report=report,mode=mode,name=name,sources=data.get("sets",[]),recent=[],total=len(rows))
@@ -152,7 +161,7 @@ def run_job(job,clip):
             if error=="cancelled":
                 finish(job,"cancelled","Paused; saved prompts are retained." if persistent else "Preview cancelled."); return
             if error is None:
-                outcome="success"; out=derived(row,modified)
+                outcome="success"; out=derived(row,modified,semantic=cfg.get("rewrite_preset")==FORMAT)
                 out["rewrite_attempts"]=previous_attempts+attempts
                 out["rewrite_max_output_tokens"]=budget
             elif cfg["failure"]=="keep":

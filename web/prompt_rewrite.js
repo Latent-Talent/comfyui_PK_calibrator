@@ -1,5 +1,5 @@
 import {fieldTip,tip} from "./setting_help.js";
-const session={enabled:false,model:"",clip_type:"qwen_image",device:"default",instruction:"",
+const session={enabled:false,model:"",clip_type:"qwen_image",device:"default",instruction:"",rewrite_preset:"custom",
     max_tokens:"512",temperature:"0.5",seed:"42",preview_count:"5",previous_count:"0",mtp:"auto",failure:"skip",retries:"2"};
 export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode,stop,rewriteToolbar}){
     const box=el("fieldset","",parent);
@@ -10,6 +10,9 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode,s
     const reload=el("button","Refresh models",details);
     const grid=el("div","",details);grid.className="pk-grid";
     const type=field(grid,"CLIP type","select",""),device=field(grid,"Device","select","");
+    const rewritePreset=field(details,"Rewrite preset","select",session.rewrite_preset,["custom","anima-semantic-v1"]);
+    for(const o of rewritePreset.options)o.textContent=o.value==="custom"?"Custom modification":"Anima — semantic prompt pairs";
+    const semanticHint=el("p","Retains original and enhanced prompts as a training pair. Clarifies subject attributes, counts and spatial relationships without inventing details.",details);semanticHint.className="pk-word-hint";
     const instruction=field(details,"Modification instruction","textarea",session.instruction);
     instruction.rows=4;instruction.maxLength=12000;instruction.placeholder="Add an accessory to each person's outfit. Preserve everything else.";
     instruction.style.cssText="width:100%;box-sizing:border-box;resize:vertical;font:inherit;color:inherit;background:var(--pk-input);border:1px solid var(--pk-border);border-radius:5px;padding:8px";
@@ -47,12 +50,16 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode,s
     const jobsList=el("div","",jobsBox);jobsList.className="pk-scroll-list";jobsList.style.cssText="max-height:240px;overflow-y:auto;display:grid;gap:8px";
     const jobsError=el("p","",jobsBox);jobsError.setAttribute("role","status");
     let active=false,starting=false,loading=false,closed=false,polling=false,version=0,lastSaved=null,timer,externalDisabled=false,lastJobs="",lastJobsRead=0,cancelling=false,currentState={status:"idle"};
-    const controls=[model,type,device,instruction,mtp,failure,reload,...Object.values(numbers)];
+    const controls=[model,type,device,rewritePreset,instruction,mtp,failure,reload,...Object.values(numbers)];
     function remember(){
         Object.assign(session,{enabled:enabled.checked,model:model.value||session.model,clip_type:type.value||session.clip_type,
-            device:device.value||session.device,instruction:instruction.value,mtp:mtp.value,failure:failure.value,
+            device:device.value||session.device,instruction:instruction.value,rewrite_preset:rewritePreset.value,mtp:mtp.value,failure:failure.value,
             ...Object.fromEntries(Object.entries(numbers).map(([k,v])=>[k,v.value]))});
         details.hidden=!enabled.checked&&!active;
+        const semantic=rewritePreset.value==="anima-semantic-v1";
+        semanticHint.hidden=!semantic;
+        instruction.parentElement.hidden=semantic;
+        numbers.previous_count.parentElement.hidden=semantic;
     }
     for(const c of controls)c.addEventListener("input",remember);
     function setMode(value){enabled.checked=value;remember();if(value&&!model.options.length)loadModels();}
@@ -159,11 +166,11 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode,s
     async function run(data,commit){
         if(active||starting)return;
         remember();
-        if(!model.value||!type.value||!instruction.value.trim()){hint.textContent="Select a model and CLIP type, and enter a modification instruction.";return;}
+        if(!model.value||!type.value||(rewritePreset.value==="custom"&&!instruction.value.trim())){hint.textContent="Select a model and CLIP type, and enter a modification instruction for Custom mode.";return;}
         if(!Object.values(numbers).every(i=>i.value!==""&&i.checkValidity())){hint.textContent="Check numeric generation settings.";return;}
         starting=true;version++;lock(true);hint.textContent="Requesting native worker reservation…";
         try{
-            const llm={model:model.value,clip_type:type.value,device:device.value,instruction:instruction.value,mtp:mtp.value,
+            const llm={model:model.value,clip_type:type.value,device:device.value,instruction:instruction.value,rewrite_preset:rewritePreset.value,mtp:mtp.value,
                 failure:failure.value,...Object.fromEntries(Object.entries(numbers).map(([k,v])=>[k,Number(v.value)]))};
             const s=await request("/rewrite/start",{...data,llm,mode:commit?"save":"preview"});
             if(!closed){hint.textContent="Exclusive native worker reservation";render(s);if(commit)onSaved();await loadJobs(true);}
