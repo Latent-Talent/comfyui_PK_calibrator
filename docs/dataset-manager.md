@@ -265,4 +265,4 @@ Choose CPU or GPU at the top of Process. CPU performs cleaning and sampling; GPU
 
 Open the Calibrate tab after Prepare. The former workflow calibration node has been removed. See [Calibration guide](calibration.md).
 
-The modal header and compact tabs scroll with the page. Only active GPU job controls remain sticky. Review has collapsible dataset and metadata filter sections and a separately scrollable results window; Previous/Next and match/page counts stay above that window. New pages reset the result scroll position without moving the entire modal.
+The compact tabs remain pinned to the top of the modal while the title scrolls away. Active GPU job controls stay directly below the tabs in the same sticky navigation area. Review has collapsible dataset and metadata filter sections and a separately scrollable results window; Previous/Next and match/page counts stay above that window. New pages reset the result scroll position without moving the entire modal.

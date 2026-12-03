@@ -130,8 +130,9 @@ function openCollector() {
       .pk-prompt-collector .pk-modal-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px}
       .pk-prompt-collector .pk-modal-header h2{font-size:16px;line-height:1.25;font-weight:600;margin:0}
       .pk-prompt-collector .pk-modal-header button{font-size:12px;padding:4px 8px;min-height:28px;flex:none}
-      .pk-prompt-collector .pk-tabs{display:flex;gap:3px;border-bottom:1px solid var(--border-color,#666);margin:0 0 10px;padding:0}
-      .pk-prompt-collector .pk-job-strip{position:sticky;top:0;background:var(--comfy-menu-bg,var(--pk-bg));z-index:3;display:grid;gap:5px;padding:4px 0 6px}
+      .pk-prompt-collector .pk-navigation{position:sticky;top:0;z-index:3;background:var(--pk-bg);padding:0 0 6px;margin:0 0 4px}
+      .pk-prompt-collector .pk-tabs{display:flex;gap:3px;border-bottom:1px solid var(--pk-border);margin:0;padding:0}
+      .pk-prompt-collector .pk-job-strip{display:grid;gap:5px;padding:4px 0 0}
       .pk-prompt-collector .pk-job-strip:not(:has(.pk-rewrite-toolbar:not([hidden]))){display:none}
       .pk-prompt-collector .pk-job-strip .pk-rewrite-toolbar{font-size:12px;padding:5px 8px}
       .pk-prompt-collector .pk-job-strip button{font-size:12px;padding:5px 8px}
@@ -183,7 +184,8 @@ function openCollector() {
     const header = el("header", "", d); header.className = "pk-modal-header";
     el("h2", "Plato Keys — Dataset Manager", header);
     const close = el("button", "Close", header); close.className="pk-secondary";close.onclick = () => d.close();
-    const tabs = el("div", "", d); tabs.className = "pk-tabs";
+    const navigation=el("div","",d);navigation.className="pk-navigation";
+    const tabs = el("div", "", navigation); tabs.className = "pk-tabs";
     tabs.setAttribute("role","tablist"); tabs.setAttribute("aria-label","Dataset Manager");
     const buttons={}, panels={}, tabNames=["collect","process","review","prepare","calibrate"];
     for(const name of tabNames){
@@ -191,8 +193,8 @@ function openCollector() {
         button.type="button";button.id="pk-tab-"+name;button.setAttribute("role","tab");
         button.setAttribute("aria-controls","pk-panel-"+name);
     }
-    // Only active GPU job controls stay sticky; the header and tabs scroll away.
-    const jobs=el("div","",d);jobs.className="pk-job-strip";
+    // Keep navigation and active job controls together; the title scrolls away.
+    const jobs=el("div","",navigation);jobs.className="pk-job-strip";
     const rewriteToolbar=el("div","",jobs);rewriteToolbar.className="pk-rewrite-toolbar";rewriteToolbar.hidden=true;
     const calibrationToolbar=el("div","",jobs);calibrationToolbar.className="pk-rewrite-toolbar";calibrationToolbar.hidden=true;
     for(const name of tabNames){
