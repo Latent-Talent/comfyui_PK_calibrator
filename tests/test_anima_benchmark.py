@@ -14,6 +14,20 @@ class BenchmarkTests(unittest.TestCase):
         self.assertTrue(all({k:v for k,v in s.items() if k!="positive"}=={k:v for k,v in samplers[0].items() if k!="positive"} for s in samplers))
         self.assertTrue(all(g[v]["inputs"]["filename_prefix"].startswith("pk_anima_benchmark/"+"a"*32+"/") for v in out.values()))
 
+    def test_optional_plato_baseline_supplies_all_required_inputs(self):
+        cfg=dict(model="anima",clip="qwen",vae="vae",width=768,height=768,negative="",steps=30,
+                 cfg=4.,sampler="euler",scheduler="simple",key="anima-key.safetensors",
+                 source="large-qwen.safetensors",source_type="qwen_image")
+        g,out=graph(cfg,{"original":"red cat","enhanced":"red cat sitting"},42,"a"*32,1)
+        self.assertEqual(len(out),4)
+        self.assertEqual(g["11"]["inputs"],dict(clip=["9",0],plato_key=["10",0],text="red cat",
+                              contrast=1.0,scale_multiplier=1.0,norm_match="off",
+                              honor_key_template=True,honor_key_layer=True))
+        samplers=[n["inputs"] for n in g.values() if n["class_type"]=="KSampler"]
+        self.assertEqual(len(samplers),4)
+        self.assertEqual(samplers[-1]["positive"],["11",0])
+        self.assertTrue(all({k:v for k,v in s.items() if k!="positive"}=={k:v for k,v in samplers[0].items() if k!="positive"} for s in samplers))
+
     def test_split_and_deterministic_sampling(self):
         rows=[dict(prompt=f"cat {i}",semantic_pair=pair(f"cat {i}",f"animal {i}"),prepared_semantic_pair=True,
                    prepared_split="validation" if i<5 else "train") for i in range(20)]

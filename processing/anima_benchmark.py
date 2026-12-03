@@ -44,7 +44,11 @@ def graph(cfg,pair,seed,run_id,index):
     if cfg.get("key"):
         nodes["9"]=node("CLIPLoader",clip_name=cfg["source"],type=cfg["source_type"],device="default")
         nodes["10"]=node("pk_calibrator.Load",key_name=cfg["key"])
-        nodes["11"]=node("pk_calibrator.Encode",clip=["9",0],plato_key=["10",0],text=pair["original"])
+        # API graphs must supply advanced widget inputs explicitly; Python
+        # execute() defaults do not satisfy ComfyUI prompt validation.
+        nodes["11"]=node("pk_calibrator.Encode",clip=["9",0],plato_key=["10",0],text=pair["original"],
+                         contrast=1.0,scale_multiplier=1.0,norm_match="off",
+                         honor_key_template=True,honor_key_layer=True)
         positives["baseline_plato"]=["11",0]
     outputs={}
     for i,(variant,positive) in enumerate(positives.items()):
