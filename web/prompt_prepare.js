@@ -38,7 +38,8 @@ export function createPreparePanel(panel,{el,field,request}){
     const wordTags=createWordTags(panel,{el,field,session,context:"rating- and length-filtered source pool",
         onChange:()=>{clearPreview();invalidateCapacity();scheduleWords();},onSearch:()=>scheduleWords()});
     const wordCoverage=el("p","",panel);wordCoverage.className="pk-word-hint";wordCoverage.setAttribute("role","status");
-    const composition=el("p","",panel);composition.setAttribute("role","status");composition.className="pk-prepare-composition";
+    const composition=el("p","",head.parentElement);composition.setAttribute("role","status");composition.className="pk-prepare-composition";
+    list.after(composition);
     const actions=el("div","",panel);actions.className="pk-actions";
     const preview=el("button","Preview coverage",actions),save=el("button","Prepare dataset",actions);
     const status=el("p","",panel);status.setAttribute("role","status");
@@ -99,6 +100,7 @@ export function createPreparePanel(panel,{el,field,request}){
             const r=await request("/prepare/words",{...poolPayload(),word_query:wordTags.query()});
             if(closed||version!==wordRevision||busy)return;
             wordTags.update(r.word_search);
+            if(verified&&(uniqueCapacity!==r.word_filter.after_unique||Object.keys(r.eligible_by_set).some(n=>verified.eligible_by_set[n]!==r.eligible_by_set[n])))clearPreview();
             capacities=r.eligible_by_set;uniqueCapacity=r.word_filter.after_unique;
             renderWordCoverage(r.word_filter);showComposition();
         }catch(e){
@@ -129,7 +131,7 @@ export function createPreparePanel(panel,{el,field,request}){
             if(!selected)continue;
             if(!plan){
                 ui.share.textContent="—";
-                ui.count.textContent=capacities?"Set a valid target.":"Checking eligible prompts…";
+                ui.count.textContent=capacities?"Set a valid target.":"Waiting for eligible prompt counts…";
                 ui.slider.disabled=true;ui.slider.value="0";
                 ui.fill.style.width="0%";continue;
             }
@@ -139,7 +141,7 @@ export function createPreparePanel(panel,{el,field,request}){
             ui.slider.min=String(min);ui.slider.max=String(max);ui.slider.value=String(count);
             ui.slider.disabled=busy||min===max;
             ui.slider.setAttribute("aria-valuetext",pct(count,total)+" of target, "+fmt(count)+" prompts");
-            const actual=verified?.selected?.[n];
+            const actual=verified?.requested?.[n]===count?verified.selected[n]:undefined;
             ui.share.textContent=pct(count,total)+(actual!==undefined&&actual!==count?" → "+pct(actual,total):"");
             ui.count.textContent=fmt(count)+" / "+fmt(available)+" eligible · "+pct(count,available)+" used"+
                 (actual!==undefined?" · verified "+fmt(actual):"");
@@ -150,13 +152,14 @@ export function createPreparePanel(panel,{el,field,request}){
         else if(!total)composition.textContent="Enter a valid total prompt count.";
         else if(!plan)composition.textContent="Checking filtered source capacities…";
         else{
-            const actual=verified?.count;
+            const actual=verified&&names.every(n=>verified.requested[n]===plan[n])?verified.count:undefined;
             composition.textContent=fmt(allocated)+" / "+fmt(total)+" allocated ("+pct(allocated,total)+") · "+
                 fmt(uniqueCapacity)+" unique available"+
                 (allocated<total?" · shortfall "+fmt(total-allocated):"")+
                 (actual!==undefined?" · verified "+fmt(actual)+" / "+fmt(total):" · estimated until preview");
         }
-        preview.disabled=save.disabled=busy||!plan;
+        preview.disabled=busy||!plan;
+        save.disabled=busy||!plan||allocated!==total||(verified?.ready===false);
     }
     reset.onclick=()=>{session.preferences=null;clearPreview();showComposition();};
     function updateSets(data){
@@ -256,13 +259,13 @@ export function createPreparePanel(panel,{el,field,request}){
         try{
             const r=await request(commit?"/prepare/save":"/prepare/preview",data);
             if(closed)return;
-            verified=r;render(r);renderWordCoverage(r.word_filter);
+            verified=r;capacities=r.eligible_by_set;uniqueCapacity=r.eligible_unique;render(r);renderWordCoverage(r.word_filter);
             status.textContent=commit?"Saved "+r.saved+". Refresh prompt_set on the calibrator to select it.":r.ready?"Preview ready. No dataset saved.":"Requested composition cannot be satisfied.";
-            if(commit)await refresh();
+            if(commit){const data=await request("/sets");if(!closed)updateSets(data.sets);}
         }catch(error){if(!closed)status.textContent=error.message;}
         finally{
             busy=false;
-            if(!closed){refreshButton.disabled=false;controls.forEach(i=>i.disabled=false);wordTags.setLocked(false);updateSets(items);scheduleWords();}
+            if(!closed){refreshButton.disabled=false;controls.forEach(i=>i.disabled=false);wordTags.setLocked(false);showComposition();scheduleWords();}
         }
     }
     preview.onclick=()=>run(false);save.onclick=()=>run(true);

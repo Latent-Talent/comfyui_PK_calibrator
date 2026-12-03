@@ -51,7 +51,7 @@ export const help = {
     "Prefer popular prompts": "Favor prompts with higher saved popularity scores within each source or length bucket. Unscored prompts receive no popularity preference.",
     "Include unrated prompts": "Allow prompts without a recognized content rating, including most Hugging Face imports. Unrated does not mean PG.",
     "Preview coverage": "Compute the requested sample and show source quotas, vocabulary retention, length distribution and train/validation counts without saving.",
-    "Prepare dataset": "Save the selected prompts and fixed split as a calibration-ready SQLite snapshot. Does not pre-encode activations. Adjust weights or total if the requested quotas cannot be met.",
+    "Prepare dataset": "Save the selected prompts and fixed split as a calibration-ready SQLite snapshot. Does not pre-encode activations. Adjust source allocations, filters or total if the requested quotas cannot be met.",
     "Close": "Close this modal. Session settings are retained; active collection work continues on the server.",
 };
 export function tip(element, description) {

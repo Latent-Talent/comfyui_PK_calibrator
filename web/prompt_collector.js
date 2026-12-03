@@ -79,7 +79,6 @@ function openCollector() {
       .pk-prompt-collector ul,.pk-prompt-collector .pk-scroll-list{overflow-x:hidden!important}
       .pk-prompt-collector .pk-set-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
       .pk-prompt-collector .pk-set-row label{min-width:0;overflow-wrap:anywhere}
-      .pk-prompt-collector .pk-set-row .pk-weight{width:76px;max-width:100%}
       .pk-prompt-collector .pk-filter-row{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.8fr) minmax(0,1.1fr) 32px;grid-template-areas:"field operator value remove";gap:6px;align-items:center}
       .pk-prompt-collector .pk-filter-row.pk-filter-no-value{grid-template-columns:minmax(0,1.15fr) minmax(0,.8fr) 32px;grid-template-areas:"field operator remove"}
       .pk-prompt-collector .pk-filter-field{grid-area:field}
