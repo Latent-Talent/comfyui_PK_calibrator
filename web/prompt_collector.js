@@ -2,6 +2,7 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { createProcessPanel } from "./prompt_processor.js";
 import { createPreparePanel } from "./prompt_prepare.js";
+import { createReview } from "./prompt_review.js";
 import { addCalibrationPresets } from "./calibration_presets.js";
 import { help, tip, fieldTip } from "./setting_help.js";
 
@@ -97,7 +98,7 @@ function openCollector() {
     const sticky=el("div","",d);sticky.className="pk-sticky-top";
     const tabs = el("div", "", sticky); tabs.className = "pk-tabs";
     tabs.setAttribute("role","tablist"); tabs.setAttribute("aria-label","Dataset Manager");
-    const buttons={}, panels={}, tabNames=["collect","process","prepare"];
+    const buttons={}, panels={}, tabNames=["collect","process","review","prepare"];
     for(const name of tabNames){
         const button=buttons[name]=el("button",name[0].toUpperCase()+name.slice(1),tabs);
         button.type="button";button.id="pk-tab-"+name;button.setAttribute("role","tab");
@@ -115,6 +116,8 @@ function openCollector() {
     const collectPanel=panels.collect, processPanel=panels.process;
     const processor=createProcessPanel(processPanel,{el,field,request,rewriteToolbar,onLibraryChanged:()=>loadSets()});
     const preparer=createPreparePanel(panels.prepare,{el,field,request});
+    const reviewer=createReview(panels.review,{el,field,request});
+    tip(buttons.review,"Browse saved prompts, including incomplete rewrite results, without editing them.");
     function tab(which,focus=false){
         session.activeTab=which;
         for(const name of tabNames){
@@ -126,6 +129,7 @@ function openCollector() {
         if(focus)buttons[which].focus();
         if(which==="process")processor.refresh();
         if(which==="prepare")preparer.refresh();
+        if(which==="review")reviewer.refresh();
         if(which==="collect")queueMicrotask(()=>{if(!closed)loadSets();});
     }
     for(const name of tabNames){
@@ -356,6 +360,7 @@ function openCollector() {
             }
             processor.updateSets(data.sets);
             preparer.updateSets(data.sets);
+            reviewer.updateSets(data.sets);
         } catch (error) {
             if (!closed) { list.replaceChildren(); el("li", error.message, list); }
         }
@@ -442,6 +447,7 @@ function openCollector() {
         closed = true;
         clearInterval(timer);
         processor.close();
+        reviewer.close();
         remember();
         key.value = "";
         d.remove();

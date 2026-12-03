@@ -3,7 +3,7 @@ import asyncio
 from aiohttp import web
 from server import PromptServer
 from .processing.pipeline import PRESETS
-from .processing.scope import discover,select_scope,scoped_process
+from .processing.scope import discover,select_scope,scoped_process,scoped_rewrite
 from .processing.datasets import load, save
 
 routes = PromptServer.instance.routes
@@ -56,7 +56,10 @@ def inspect_scope(data):
     _,stages=select_scope(rows,data)
     if data.get("discover") is True:
         stages["fields"]=discover(rows)
-    if data.get("exact_count") is True:
+    if data.get("processing_mode")=="gpu":
+        result,_=scoped_rewrite(data,rows)
+        stages["eligible_gpu"]=len(result)
+    elif data.get("exact_count") is True:
         result,_=scoped_process(data,rows)
         stages["after_cpu"]=len(result)
     return stages

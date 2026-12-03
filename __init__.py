@@ -97,3 +97,5 @@ class Extension(ComfyExtension):
 
 async def comfy_entrypoint():
     return Extension()
+
+from . import review_routes  # read-only dataset browsing

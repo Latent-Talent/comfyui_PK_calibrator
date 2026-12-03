@@ -147,3 +147,11 @@ def scoped_process(data,rows=None):
     stages["after_cpu"]=len(result)
     report["selection"]=stages
     return result,report
+
+
+def scoped_rewrite(data,rows=None):
+    if rows is None: rows=load(data)
+    selected,stages=select_scope(rows,data)
+    result=[r for r in selected if r["prompt"].strip()]
+    stages["eligible_gpu"]=len(result)
+    return result,dict(selection=stages,processing_mode="llm_only")

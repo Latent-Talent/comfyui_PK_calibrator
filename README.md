@@ -76,3 +76,5 @@ Restart ComfyUI and refresh the browser. Back up the prompt library and existing
 Dataset Manager GPU rewrites reserve the native worker between workflows instead of submitting a synthetic workflow. Ordinary workflows can be queued while the reservation is active and execute after release. Progress is reported in the modal, not on a workflow node. The reservation relies on the verified upstream PromptQueue worker boundary and fails closed if the required queue interface is unavailable.
 
 LLM save jobs checkpoint successful prompts individually. Automatic retries use a larger token budget; failed rows remain retryable. Resume in Process → Saved rewrite jobs after interruption or restart. Incomplete datasets are labeled and withheld from calibration/processing until completed or explicitly finalized.
+
+Process now has independent CPU and GPU modes: GPU rewrite receives the filtered selection directly without CPU cleaning. Review provides read-only filtered browsing, text search, sorting, pagination and metadata, including committed rows of incomplete rewrite sets.

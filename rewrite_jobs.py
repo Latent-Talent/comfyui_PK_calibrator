@@ -13,7 +13,7 @@ import comfy.model_management as mm
 import comfy.utils as comfy_utils
 from .worker_reservation import WorkerReservation
 from .rewrite_store import RewriteStore,RESUMABLE
-from .processing.scope import scoped_process
+from .processing.scope import scoped_rewrite
 from .processing.rewrite import SYSTEM,user_message,parse_result,derived
 from .prompt_collector import library
 
@@ -73,8 +73,8 @@ def prepare(data):
         if not isinstance(name,str) or not name.strip(): raise ValueError("Enter a new set name.")
         name=name.strip()
         if library().exists(name): raise ValueError("Output set already exists. Resume its saved rewrite in Process, or choose a new name.")
-    rows,report=scoped_process(data)
-    if not rows: raise ValueError("No prompts remain after CPU processing.")
+    rows,report=scoped_rewrite(data)
+    if not rows: raise ValueError("No nonblank prompts match the selection.")
     if mode=="preview": rows=rows[:cfg["preview_count"]]
     return dict(cfg=cfg,rows=[(i,row,0,"pending") for i,row in enumerate(rows)],report=report,mode=mode,name=name,sources=data.get("sets",[]),recent=[],total=len(rows))
 

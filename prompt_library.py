@@ -225,14 +225,14 @@ class PromptLibrary:
             result["migration_errors"]=[dict(r) for r in db.execute("SELECT name,error FROM legacy_errors")]
             return result
 
-    def rows(self,name):
+    def rows(self,name,*,allow_incomplete=False):
         validate_name(name)
         self.migrate()
         with self.connect() as db:
             ds=db.execute("SELECT id FROM datasets WHERE name=?",(name,)).fetchone()
             if ds is None: raise ValueError("Saved prompt set does not exist: "+name)
             job=db.execute("SELECT status FROM rewrite_jobs WHERE dataset_id=?",(ds[0],)).fetchone()
-            if job and job["status"] not in ("complete","finalized"):
+            if job and job["status"] not in ("complete","finalized") and not allow_incomplete:
                 raise ValueError("Incomplete rewrite dataset: "+name+". Resume or finalize it in Process first.")
             return [dict(json.loads(r["metadata"]),prompt=r["text"]) for r in db.execute(
                 """SELECT p.text,m.metadata FROM memberships m JOIN prompts p ON m.prompt_id=p.id
