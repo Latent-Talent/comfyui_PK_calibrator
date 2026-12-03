@@ -456,7 +456,22 @@ class AnimaSemanticTeacher(io.ComfyNode):
         return io.NodeOutput(a,b,c,report)
 
 
-NODES = [PKDirectPatchCLIP, PlatoKeyLoad, PlatoKeyCompose, PlatoKeyPatchCLIP, PlatoKeyEncode, PlatoKeyApply, PlatoKeyCompare, AnimaSemanticTeacher]
+class AnimaBenchmarkModel(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(node_id=f"{NAMESPACE}.AnimaBenchmarkModel",
+                         display_name="Anima Benchmark Model Check",category=CATEGORY,
+                         inputs=[io.Model.Input("model")],outputs=[io.Model.Output()])
+
+    @classmethod
+    def execute(cls,model):
+        from comfy.ldm.anima.model import Anima
+        if not isinstance(getattr(model.model,"diffusion_model",None),Anima):
+            raise ValueError("Benchmark requires a native Anima diffusion model.")
+        return io.NodeOutput(model)
+
+
+NODES = [AnimaBenchmarkModel, PKDirectPatchCLIP, PlatoKeyLoad, PlatoKeyCompose, PlatoKeyPatchCLIP, PlatoKeyEncode, PlatoKeyApply, PlatoKeyCompare, AnimaSemanticTeacher]
 
 
 class PlatoKeysExtension(ComfyExtension):

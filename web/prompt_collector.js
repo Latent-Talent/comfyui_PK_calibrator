@@ -4,6 +4,7 @@ import { createProcessPanel } from "./prompt_processor.js?v=anima1";
 import { createPreparePanel } from "./prompt_prepare.js?v=anima1";
 import { createReview } from "./prompt_review.js?v=2";
 import { createCalibrate } from "./prompt_calibrate.js";
+import {createAnimaBenchmark} from "./anima_benchmark.js";
 import { help, tip, fieldTip } from "./setting_help.js";
 import {installModalInteraction} from "./modal_interaction.js";
 import {createUpdater} from "./extension_updater.js?v=3";
@@ -253,6 +254,9 @@ function openCollector() {
       .pk-prompt-collector .pk-tabs button[aria-selected=true]:not(:disabled):hover{opacity:1;background:var(--pk-primary-hover)}
       .pk-prompt-collector button.pk-filter-remove:not(:disabled):hover{background:transparent}
       .pk-prompt-collector button.pk-rewrite-stop:not(:disabled):hover{background:transparent;border-color:var(--pk-error);color:var(--pk-error)}
+      .pk-prompt-collector .pk-anima-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px}
+      .pk-prompt-collector .pk-anima-result{border:1px solid var(--pk-border);border-radius:6px;padding:8px;display:grid;align-content:start;gap:5px}
+      .pk-prompt-collector .pk-anima-result img{display:block;width:100%;height:auto;object-fit:contain;border-radius:4px}
       .pk-prompt-collector [hidden]{display:none!important}
     `;
     // Resolve the actual ComfyUI theme before applying native-control styling.
@@ -271,7 +275,7 @@ function openCollector() {
     const close = el("button", "Close", headerActions); close.className="pk-secondary";close.onclick = () => d.close();
     const tabs = el("div", "", navigation); tabs.className = "pk-tabs";
     tabs.setAttribute("role","tablist"); tabs.setAttribute("aria-label","Dataset Manager");
-    const buttons={}, panels={}, tabNames=["collect","process","review","prepare","calibrate"];
+    const buttons={}, panels={}, tabNames=["collect","process","review","prepare","calibrate","benchmark"];
     for(const name of tabNames){
         const button=buttons[name]=el("button",name[0].toUpperCase()+name.slice(1),tabs);
         button.type="button";button.id="pk-tab-"+name;button.setAttribute("role","tab");
@@ -297,6 +301,8 @@ function openCollector() {
     const preparer=createPreparePanel(panels.prepare,{el,field,request});
     const reviewer=createReview(panels.review,{el,field,request});
     const calibrator=createCalibrate(panels.calibrate,{el,field,request,toolbar:calibrationToolbar});
+    const benchmark=createAnimaBenchmark(panels.benchmark,{el,field,request,imageURL:ref=>api.apiURL("/view?"+new URLSearchParams(ref))});
+    tip(buttons.benchmark,"Generate fixed-seed Anima teacher comparisons in the native queue and review results.");
     tip(buttons.calibrate,"Fit and export Plato Keys without a workflow node.");
     tip(buttons.review,"Browse saved prompts, including incomplete rewrite results, without editing them.");
     function tab(which,focus=false){
@@ -315,6 +321,7 @@ function openCollector() {
         if(which==="prepare")preparer.refresh();
         if(which==="review")reviewer.refresh();
         if(which==="calibrate")calibrator.refresh();
+        if(which==="benchmark")benchmark.refresh();
         if(which==="collect")queueMicrotask(()=>{if(!closed)loadSets();});
     }
     for(const name of tabNames){
@@ -641,6 +648,7 @@ function openCollector() {
         preparer.close();
         reviewer.close();
         calibrator.close();
+        benchmark.close();
         remember();
         key.value = "";
         modalHost.remove();
