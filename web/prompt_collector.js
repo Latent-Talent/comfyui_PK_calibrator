@@ -219,11 +219,19 @@ function openCollector() {
       .pk-prompt-collector .pk-review-card .pk-review-text{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;margin:6px 0 8px}
       .pk-prompt-collector .pk-review-card details{margin:0}
       .pk-prompt-collector .pk-review-card details>summary{font-size:12px}
-      .pk-prompt-collector .pk-review-image{margin:8px 0;padding:8px;border:1px solid var(--pk-border);border-radius:6px;background:var(--pk-bg)}
-      .pk-prompt-collector .pk-review-image>p{font-size:12px;color:var(--pk-muted);margin:0 0 6px}
-      .pk-prompt-collector .pk-review-image-media{display:grid;justify-items:center;gap:6px}
-      .pk-prompt-collector .pk-review-image-media img{display:block;max-width:100%;max-height:min(420px,55vh);width:auto;height:auto;object-fit:contain;border-radius:4px}
-      .pk-prompt-collector .pk-review-image-media a{font-size:12px;color:var(--pk-focus)}
+      .pk-prompt-collector .pk-review-lightbox{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:max-content;max-width:min(960px,calc(100vw - 28px));max-height:calc(100vh - 28px);max-height:calc(100dvh - 28px);padding:0;overflow:auto;overscroll-behavior:contain;pointer-events:auto;background:var(--pk-bg);color:var(--pk-text);border:1px solid var(--pk-border);border-radius:10px;color-scheme:inherit}
+      .pk-prompt-collector .pk-review-lightbox::backdrop{background:rgba(0,0,0,.78)}
+      .pk-prompt-collector .pk-review-lightbox-body{box-sizing:border-box;max-width:min(900px,calc(100vw - 30px));min-width:min(320px,calc(100vw - 30px));padding:10px;display:grid;gap:8px}
+      .pk-prompt-collector .pk-review-lightbox-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+      .pk-prompt-collector .pk-review-lightbox-head button{font-size:12px;min-height:28px;padding:4px 8px}
+      .pk-prompt-collector .pk-review-lightbox-status{color:var(--pk-muted);font-size:12px;margin:0}
+      .pk-prompt-collector .pk-review-lightbox-media{display:grid;justify-items:center;gap:6px;min-width:0}
+      .pk-prompt-collector .pk-review-lightbox-image-link{display:block;max-width:100%;cursor:zoom-in}
+      .pk-prompt-collector .pk-review-lightbox-image-link img{display:block;max-width:100%;max-height:62vh;max-height:62dvh;width:auto;height:auto;object-fit:contain;border-radius:5px}
+      .pk-prompt-collector .pk-review-lightbox-source{font-size:12px;color:var(--pk-focus)}
+      .pk-prompt-collector .pk-review-lightbox-prompt{border-top:1px solid var(--pk-border);padding:8px 0 0;min-width:0;max-width:min(720px,calc(100vw - 52px))}
+      .pk-prompt-collector .pk-review-lightbox-prompt .pk-review-text{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;cursor:text;margin:6px 0;max-height:24vh;overflow:auto;overscroll-behavior:contain}
+      .pk-prompt-collector .pk-review-lightbox-note{font-size:11px;color:var(--pk-muted);margin:0}
       @container (max-width:280px){.pk-prompt-collector .pk-review-pager{grid-template-columns:1fr 1fr}.pk-prompt-collector .pk-review-page{grid-row:1;grid-column:1/-1}}
       @media (max-height:550px){.pk-prompt-collector .pk-review-results{height:clamp(100px,36vh,240px)}}
       .pk-prompt-collector .pk-tabs button:not([aria-selected=true]):not(:disabled):hover{opacity:1;background:var(--pk-input)}

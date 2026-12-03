@@ -30,39 +30,94 @@ export function createReview(panel,{el,field,request}){
     function updateTitles(){datasetTitle.textContent="Saved datasets · "+session.sets.length+" selected";filterTitle.textContent="Metadata filters"+(session.filters.length?" · "+session.filters.length+" active":"");}
     function invalidate(){last=null;previous.disabled=next.disabled=true;results.replaceChildren();results.scrollTop=0;position.textContent=session.sets.length?"Loading…":"No selection";updateTitles();el("p",session.sets.length?"Loading matching prompts…":"Select a saved dataset to review.",results);}
     function showError(message){invalidate();results.replaceChildren();el("p","Review unavailable: "+message,results).setAttribute("role","alert");}
+    let activeImage=null;
+    function closeImage(){
+        const current=activeImage;
+        if(!current)return;
+        activeImage=null;
+        if(current.dialog.open)current.dialog.close();
+        current.dialog.remove();
+    }
     function addImagePreview(card,header,row){
         const id=row.civitai_image_id;
         if(!Number.isSafeInteger(id)||id<=0)return;
         const button=el("button","View image",header);
-        tip(button,"Fetch the original Civitai image on demand. Rewritten or cleaned prompts may differ from the original.");
-        const preview=el("div","",card);preview.className="pk-review-image";preview.hidden=true;
-        const message=el("p","",preview);message.setAttribute("role","status");
-        const media=el("div","",preview);media.className="pk-review-image-media";
-        let loading=false,loaded=false;
-        function alive(){return !closed&&card.isConnected;}
-        function fail(text){if(!alive())return;loading=false;loaded=false;media.replaceChildren();message.textContent=text;button.disabled=false;button.textContent="Retry image";}
+        tip(button,"View the original Civitai image with the saved prompt. Click the image to open it in a new tab.");
         button.onclick=async()=>{
-            if(loading)return;
-            if(loaded){preview.hidden=!preview.hidden;button.textContent=preview.hidden?"View image":"Hide image";return;}
-            loading=true;button.disabled=true;button.textContent="Loading…";preview.hidden=false;
-            message.textContent="Looking up original Civitai image…";media.replaceChildren();
+            if(closed)return;
+            closeImage();
+            // Mount outside the scrolling Review results. The native top layer
+            // keeps the preview above the fixed Dataset Manager header.
+            const manager=panel.closest("dialog");
+            if(!manager?.open)return;
+            const dialog=el("dialog","",manager);dialog.className="pk-review-lightbox";
+            dialog.setAttribute("aria-label","Civitai image and saved prompt");
+            const current={dialog};
+            activeImage=current;
+            const alive=()=>!closed&&activeImage===current&&dialog.open;
+            const body=el("div","",dialog);body.className="pk-review-lightbox-body";
+            const head=el("div","",body);head.className="pk-review-lightbox-head";
+            el("strong","Original Civitai image",head);
+            const dismiss=el("button","Close",head);dismiss.autofocus=true;
+            dismiss.onclick=closeImage;
+            const message=el("p","Looking up original Civitai image…",body);
+            message.className="pk-review-lightbox-status";message.setAttribute("role","status");
+            const media=el("div","",body);media.className="pk-review-lightbox-media";
+            const prompt=el("div","",body);prompt.className="pk-review-lightbox-prompt";
+            el("strong","Saved prompt",prompt);
+            const text=el("p",row.prompt,prompt);text.className="pk-review-text";
+            el("p","The saved prompt may differ from the original image after rewriting or cleanup.",prompt).className="pk-review-lightbox-note";
+            // A drag beginning inside the image or selectable prompt must not
+            // dismiss the modal when released outside.
+            let backdropDown=false;
+            dialog.addEventListener("pointerdown",e=>{backdropDown=e.target===dialog;});
+            dialog.addEventListener("pointercancel",()=>{backdropDown=false;});
+            dialog.addEventListener("click",e=>{
+                if(e.target===dialog&&backdropDown)closeImage();
+                backdropDown=false;
+            });
+            // Isolate the nested dialog from both the parent Escape handler
+            // and ComfyUI shortcuts while retaining native link/text behavior.
+            for(const type of ["keydown","keypress","keyup","copy","cut","paste"]){
+                dialog.addEventListener(type,e=>e.stopPropagation());
+            }
+            dialog.addEventListener("cancel",e=>{e.preventDefault();e.stopPropagation();closeImage();});
+            dialog.addEventListener("close",()=>{if(activeImage===current)activeImage=null;dialog.remove();},{once:true});
+            try{
+                dialog.showModal();
+            }catch(e){
+                closeImage();
+                return;
+            }
             try{
                 const info=await request("/review/image",{dataset:row.metadata.input_set,image_id:id});
                 if(!alive())return;
                 if(info.image_id!==id||typeof info.url!=="string")throw Error("Invalid image lookup response.");
-                const img=el("img","",media);
+                const link=el("a","",media);link.className="pk-review-lightbox-image-link";
+                link.href=info.url;link.target="_blank";link.rel="noopener noreferrer";
+                link.title="Open image in a new tab";
+                link.setAttribute("aria-label","Open image in a new tab");
+                link.hidden=true;
+                const img=el("img","",link);
                 img.alt="Original Civitai image associated with the saved prompt";
                 img.referrerPolicy="no-referrer";img.decoding="async";
                 img.onload=()=>{
                     if(!alive())return;
-                    loaded=true;loading=false;button.disabled=false;button.textContent="Hide image";
-                    message.textContent="Original Civitai image (prompt may have been modified since collection).";
+                    message.hidden=true;link.hidden=false;
                 };
-                img.onerror=()=>fail("Image could not be loaded from Civitai. It may be unavailable or blocked by the browser.");
-                const link=el("a","Open on Civitai",media);link.href=info.page_url;link.target="_blank";link.rel="noopener noreferrer";
-                img.src=info.url;
+                img.onerror=()=>{
+                    if(!alive())return;
+                    link.remove();
+                    message.hidden=false;
+                    message.textContent="Image could not be loaded from Civitai. It may be unavailable or blocked by the browser.";
+                };
+                const page=el("a","Open on Civitai",media);page.className="pk-review-lightbox-source";
+                page.href=info.page_url;page.target="_blank";page.rel="noopener noreferrer";
                 message.textContent="Loading image…";
-            }catch(e){fail(e.message||"Image lookup failed.");}
+                img.src=info.url;
+            }catch(e){
+                if(alive())message.textContent=e.message||"Image lookup failed.";
+            }
         };
     }
     function render(data){
@@ -123,5 +178,5 @@ export function createReview(panel,{el,field,request}){
     clearSets.onclick=()=>{session.initialized=true;session.sets=[];list.querySelectorAll("input").forEach(i=>i.checked=false);change(true);};
     reload.onclick=refresh;
     invalidate();
-    return {refresh,updateSets,close(){closed=true;scope.close();}};
+    return {refresh,updateSets,close(){closed=true;closeImage();scope.close();}};
 }
