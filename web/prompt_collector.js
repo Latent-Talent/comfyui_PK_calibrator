@@ -105,7 +105,7 @@ function openCollector() {
     tip(buttons.process, "Clean, deduplicate and analyze saved prompts without modifying originals.");
     tip(buttons.prepare, "Select a reproducible calibration-ready dataset with a fixed validation split.");
     const collectPanel=panels.collect, processPanel=panels.process;
-    const processor=createProcessPanel(processPanel,{el,field,request});
+    const processor=createProcessPanel(processPanel,{el,field,request,onLibraryChanged:()=>loadSets()});
     const preparer=createPreparePanel(panels.prepare,{el,field,request});
     function tab(which,focus=false){
         session.activeTab=which;
@@ -118,6 +118,7 @@ function openCollector() {
         if(focus)buttons[which].focus();
         if(which==="process")processor.refresh();
         if(which==="prepare")preparer.refresh();
+        if(which==="collect")queueMicrotask(()=>{if(!closed)loadSets();});
     }
     for(const name of tabNames){
         buttons[name].onclick=()=>tab(name);

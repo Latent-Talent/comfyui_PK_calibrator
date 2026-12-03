@@ -13,7 +13,6 @@ import comfy.model_management as mm
 import comfy.utils as comfy_utils
 from .worker_reservation import WorkerReservation
 from .rewrite_store import RewriteStore,RESUMABLE
-from .processing.pipeline import summary
 from .processing.scope import scoped_process
 from .processing.rewrite import SYSTEM,user_message,parse_result,derived
 from .prompt_collector import library
@@ -73,7 +72,7 @@ def prepare(data):
     if mode=="save":
         if not isinstance(name,str) or not name.strip(): raise ValueError("Enter a new set name.")
         name=name.strip()
-        if library().exists(name): raise ValueError("Output set already exists. Choose a new name.")
+        if library().exists(name): raise ValueError("Output set already exists. Resume its saved rewrite in Process, or choose a new name.")
     rows,report=scoped_process(data)
     if not rows: raise ValueError("No prompts remain after CPU processing.")
     if mode=="preview": rows=rows[:cfg["preview_count"]]
@@ -115,7 +114,7 @@ def generate_one(job,clip,row,index,previous_attempts,recent):
     error="Invalid output"
     for attempt in range(cfg.get("retries",2)+1):
         if check_cancel(job): return None,attempt,"cancelled",0
-        token_budget=min(8192,cfg["max_tokens"]*2**min(previous_attempts+attempt,4))
+        token_budget=min(8192,cfg["max_tokens"]*2**min(previous_attempts+attempt,8))
         seed=(cfg["seed"]+index+1000003*(previous_attempts+attempt))%2**32
         sampling={"sampling_mode":"off"} if cfg["temperature"]==0 else {
             "sampling_mode":"on","temperature":cfg["temperature"],"top_k":40,"top_p":0.95,

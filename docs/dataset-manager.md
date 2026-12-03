@@ -171,6 +171,7 @@ This stage edits each surviving prompt using ComfyUI's native CLIPLoader and Tex
 | Preview prompts | 5; 1–20 | Number of survivors to rewrite in a preview |
 | Previous processed prompts | 0; 0–20 | Rolling history of successful rewrites, capped at 12,000 serialized characters |
 | MTP | auto | Native speculative decoding when supported; off or 2–5 also offered |
+| Automatic retries | 2; 0–5 | Increase token allowance and retry invalid output before applying failure policy |
 | After retries fail | skip | Skip and continue, pause, or keep a flagged original; failed rows remain retryable |
 
 Thinking is disabled. Native chat templating is enabled. Sampling uses top-k 40, top-p 0.95, min-p 0.05, repetition penalty 1.05 and presence penalty 0. These are currently fixed internal settings.

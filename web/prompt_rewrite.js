@@ -113,6 +113,7 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode})
                 el("strong",job.name,row);
                 el("p",job.status+" · "+job.saved_count+"/"+job.total+" saved · "+job.done+" successful · "+job.failed+" failed · "+job.pending+" pending",row);
                 if(job.message)el("p",job.message,row);
+                if(job.failed_indices?.length)el("p","Failed prompt positions: "+job.failed_indices.join(", ")+(job.failed>job.failed_indices.length?" …":""),row);
                 if(!["paused","partial","error"].includes(job.status))continue;
                 const actions=el("div","",row);actions.className="pk-actions";
                 const resume=el("button","Resume / retry failed",actions);resume.disabled=active||externalDisabled;

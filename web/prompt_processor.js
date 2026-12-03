@@ -8,7 +8,7 @@ const session = {
               min_words:1,max_words:0,target:0,threshold:0.85,seed:42},
 };
 
-export function createProcessPanel(panel, {el, field, request}) {
+export function createProcessPanel(panel, {el, field, request, onLibraryChanged}) {
     el("p", "Merge, clean and analyze prompt sets without changing the originals.", panel);
     const header = el("div", "", panel); header.className = "pk-head";
     el("h3", "Input sets", header);
@@ -67,7 +67,7 @@ export function createProcessPanel(panel, {el, field, request}) {
         llmBusy=active;analyze.disabled=save.disabled=busy||llmBusy;
         scope.setLocked(busy||llmBusy);
         for(const c of [preset,output,file,clearImport,reload,...Object.values(toggles),...Object.values(numbers),...sets.querySelectorAll("input")])c.disabled=llmBusy;
-    },onSaved:refresh});
+    },onSaved:()=>{if(onLibraryChanged)onLibraryChanged();else refresh();}});
     updateMode(rewrite.enabled());
 
     function remember() {

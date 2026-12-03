@@ -51,8 +51,10 @@ class RewriteStore:
         with self.lib.connect() as db:
             result=[]
             for job in db.execute("""SELECT j.id,j.status,j.total,j.message,j.updated_at,d.name
-                          FROM rewrite_jobs j JOIN datasets d ON d.id=j.dataset_id ORDER BY j.updated_at DESC,d.name"""):
-                result.append(dict(job,**self._counts(db,job["id"])))
+                          FROM rewrite_jobs j JOIN datasets d ON d.id=j.dataset_id
+                          WHERE j.status NOT IN ('complete','finalized') ORDER BY j.updated_at DESC,d.name"""):
+                failed_indices=[r[0]+1 for r in db.execute("SELECT ordinal FROM rewrite_items WHERE job_id=? AND status IN ('failed','fallback') ORDER BY ordinal LIMIT 20",(job["id"],))]
+                result.append(dict(job,failed_indices=failed_indices,**self._counts(db,job["id"])))
             return result
 
     def claim(self,ident):

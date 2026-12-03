@@ -67,7 +67,7 @@ Restart ComfyUI and refresh the browser. Back up the prompt library and existing
 ## Current scope and limitations
 
 - Calibration compatibility depends on upstream PlatoKeys and the native ComfyUI model loader. Not every text encoder supports autoregressive generation.
-- GPU LLM rewriting uses the native queue and can occupy it for a long time. Rewrites checkpoint each successful prompt to SQLite; interrupted jobs can resume.
+- GPU LLM rewriting reserves the native worker and can occupy it for a long time. Rewrites checkpoint each successful prompt to SQLite; interrupted jobs can resume.
 - Processing and preparation coverage are lexical, not semantic. Semantic embeddings, category classification, activation caching and fitting-statistic caching are not implemented.
 - The extension is designed for a trusted ComfyUI server. The Civitai credential is stored locally on the server, not encrypted. Do not expose its routes to untrusted clients.
 - Dataset source metadata and rating classifications are not independently verified. Review rights and licenses before redistributing collected prompts or resulting datasets.
