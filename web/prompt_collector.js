@@ -181,10 +181,10 @@ function openCollector() {
     if(color&&color.length>=3&&(color.length<4||Number(color[3])>0)){const [r,g,b]=color.map(Number);d.dataset.theme=(r*.299+g*.587+b*.114)>140?"light":"dark";}
     else d.dataset.theme=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
     d.setAttribute("aria-label","Plato Keys Dataset Manager");
-    const header = el("header", "", d); header.className = "pk-modal-header";
+    const navigation=el("div","",d);navigation.className="pk-navigation";
+    const header = el("header", "", navigation); header.className = "pk-modal-header";
     el("h2", "Plato Keys — Dataset Manager", header);
     const close = el("button", "Close", header); close.className="pk-secondary";close.onclick = () => d.close();
-    const navigation=el("div","",d);navigation.className="pk-navigation";
     const tabs = el("div", "", navigation); tabs.className = "pk-tabs";
     tabs.setAttribute("role","tablist"); tabs.setAttribute("aria-label","Dataset Manager");
     const buttons={}, panels={}, tabNames=["collect","process","review","prepare","calibrate"];
@@ -193,7 +193,7 @@ function openCollector() {
         button.type="button";button.id="pk-tab-"+name;button.setAttribute("role","tab");
         button.setAttribute("aria-controls","pk-panel-"+name);
     }
-    // Keep navigation and active job controls together; the title scrolls away.
+    // Keep the title, tabs and active job controls together in the sticky header.
     const jobs=el("div","",navigation);jobs.className="pk-job-strip";
     const rewriteToolbar=el("div","",jobs);rewriteToolbar.className="pk-rewrite-toolbar";rewriteToolbar.hidden=true;
     const calibrationToolbar=el("div","",jobs);calibrationToolbar.className="pk-rewrite-toolbar";calibrationToolbar.hidden=true;
