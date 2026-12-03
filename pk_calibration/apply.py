@@ -19,6 +19,7 @@ import torch
 import torch.nn.functional as F
 
 from .format import PlatoKey
+from . import flux3
 
 log = logging.getLogger("plato_keys")
 _EPS = 1e-8
@@ -221,6 +222,12 @@ def apply_conditioning(
                     scale_multiplier=scale_multiplier,
                     norm_match=NORM_MATCH_OFF,
                 )
+        if key.meta.target_preset=="flux3":
+            if mapped.ndim!=3 or mapped.shape[-1]!=len(flux3.LAYERS)*flux3.DIM or mapped.shape[1]%flux3.MULTIPLE:
+                raise ValueError("FLUX.3 conditioning must be [B, multiple of 80, 20480]; use the calibrated Patch CLIP or Encode node.")
+            # The native target returns no attention mask; the DiT attends to padding.
+            new_meta.pop("attention_mask",None)
+            new_meta["pooled_output"]=None
         out.append([mapped, new_meta])
     return out
 

@@ -34,7 +34,7 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
     select(modelsBox,"source","Replacement source encoder",[],"Larger compatible encoder to align.");
     select(modelsBox,"target","Original target encoder",[],"Original encoder expected by the diffusion model.");
     const modelGrid=grid(modelsBox);
-    select(modelGrid,"preset","Architecture",["krea2","moss_image"],"Diffusion model architecture, not the source LLM architecture.");
+    select(modelGrid,"preset","Architecture",["krea2","moss_image","flux3"],"Diffusion model architecture, not the source LLM architecture.");
     select(modelGrid,"source_clip_type","Source CLIP type",[],"Native loader type for source.");
     select(modelGrid,"target_clip_type","Target CLIP type",[],"Auto uses architecture default.");
     const refresh=el("button","Refresh models and datasets",modelsBox);
@@ -66,7 +66,7 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
     const advanced=el("details","",panel);el("summary","Advanced layer and storage settings",advanced);
     str(advanced,"source_layers","Source layer taps","Blank/auto, last, integer or JSON integer list.");
     str(advanced,"target_layers","Target layer taps","Blank/auto or compatible override.");
-    check(advanced,"concat_source_layers","Concatenate source layer taps","Only compatible single-layer targets; not default Krea 2.");
+    check(advanced,"concat_source_layers","Concatenate source layer taps","Only compatible single-layer targets; not Krea 2 or FLUX.3.");
     str(advanced,"cache_directory","Temporary cache directory","Server scratch path; temporary, not persistent activations.");
     str(panel,"output_name","Output key prefix","Optional safe output prefix; unique output directory is automatic.");
     const actions=el("div","",panel);actions.className="pk-actions";

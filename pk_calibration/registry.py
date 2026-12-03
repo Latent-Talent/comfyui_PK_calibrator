@@ -1,6 +1,7 @@
 """Shared, lightweight architecture descriptions for calibration and inference."""
 from dataclasses import dataclass
 from .format import KREA2_TAP_LAYERS, KREA2_TEMPLATE, MOSS_IMAGE_TEMPLATE
+from . import flux3
 
 @dataclass(frozen=True)
 class ComfyPreset:
@@ -16,6 +17,7 @@ class ComfyPreset:
 
 
 COMFY_PRESETS: dict[str, ComfyPreset] = {
+    "flux3": ComfyPreset("flux3",flux3.TEMPLATE,False,"",list(flux3.LAYERS),False,True,5,"flux3"),
     "krea2": ComfyPreset(
         name="krea2",
         template=KREA2_TEMPLATE,
@@ -54,6 +56,7 @@ class Architecture:
 ARCHITECTURES={
     "krea2":Architecture("krea2","Krea 2","krea2",12,2560,True),
     "moss_image":Architecture("moss_image","MOSS-Image","qwen_image",1,4096,False),
+    "flux3":Architecture("flux3","FLUX.3 (text only)","flux3",len(flux3.LAYERS),flux3.DIM,True),
 }
 TARGET_CHOICES=("Auto","Generic",*ARCHITECTURES)
 
@@ -69,6 +72,8 @@ def validate_target_loader(preset,requested,clip_types):
         raise ValueError("Unsupported calibration architecture.")
     native=ARCHITECTURES[preset].clip_type
     loader=native if requested=="auto" else requested
+    if preset=="flux3" and loader!="flux3":
+        raise ValueError("FLUX.3 calibration requires the native flux3 target CLIP type.")
     if loader not in clip_types:
         raise ValueError(f"Target CLIP type {loader!r} is unavailable in this ComfyUI installation.")
     return loader
@@ -87,6 +92,8 @@ def resolve_target(key,selection="Auto"):
         target=selection
     else:
         raise ValueError("Unknown target architecture: "+str(selection))
+    if target=="flux3" and declared!="flux3":
+        raise ValueError("FLUX.3 requires a key calibrated with the FLUX.3 preset (including padding).")
     if target in ARCHITECTURES:
         arch=ARCHITECTURES[target]
         taps=key.weight.shape[0] if key.weight.ndim==3 else 1

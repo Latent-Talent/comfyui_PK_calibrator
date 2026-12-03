@@ -22,6 +22,7 @@ import torch
 
 from .apply import NORM_MATCH_OFF, apply_conditioning
 from .format import PlatoKey
+from . import flux3
 
 log = logging.getLogger("plato_keys")
 
@@ -268,6 +269,9 @@ def encode_with_key(
 
     formatted = format_prompt_for_key(text, key, honor_template=honor_key_template)
     tokens = work_clip.tokenize(formatted)
+    if key.meta.target_preset=="flux3":
+        flux3.validate_source(work_clip)
+        tokens=flux3.pad_tokens(tokens,flux3.pad_id(work_clip))
 
     cond_stage = getattr(work_clip, "cond_stage_model", None)
     with _override_clip_extraction(cond_stage, layer_spec, override_ln):
@@ -314,6 +318,12 @@ def patch_clip_with_key(
         raise ValueError("CLIP is already patched by Plato Key Calibrator. Use the original source CLIP.")
     patched = clip.clone() if hasattr(clip, "clone") else clip
     patched._pk_calibrator_patched=True
+    is_flux=key.meta.target_preset=="flux3"
+    if is_flux:
+        flux3.validate_source(patched)
+        source_pad=flux3.pad_id(patched)
+        if not honor_key_template or not honor_key_layer:
+            raise ValueError("FLUX.3 requires the calibrated prompt template and source layers.")
     layer_spec = parse_source_layer(key.meta.source_layer) if honor_key_layer else None
     override_ln: bool | None = (
         key.meta.source_layer_norm if layer_spec is not None else None
@@ -329,7 +339,8 @@ def patch_clip_with_key(
     def _tokenize(self, text, *args, **kwargs):
         if honor_key_template and isinstance(text, str):
             text = format_prompt_for_key(text, key, honor_template=True)
-        return orig_tokenize(text, *args, **kwargs)
+        tokens=orig_tokenize(text,*args,**kwargs)
+        return flux3.pad_tokens(tokens,source_pad) if is_flux else tokens
 
     def _prepare_layer(self) -> int | None:
         prev = getattr(self, "layer_idx", None)
@@ -344,6 +355,8 @@ def patch_clip_with_key(
     def _encode_scheduled(self, tokens, *args, **kwargs):
         if state["active"]:
             return orig_encode_scheduled(tokens, *args, **kwargs)
+        if is_flux:
+            tokens=flux3.pad_tokens(tokens,source_pad)
         state["active"] = True
         prev_layer_idx = _prepare_layer(self)
         cond_stage = getattr(self, "cond_stage_model", None)
@@ -369,6 +382,8 @@ def patch_clip_with_key(
     def _encode_from_tokens(self, tokens, return_pooled=False, return_dict=False, **kwargs):
         if state["active"]:
             return orig_encode(tokens, return_pooled=return_pooled, return_dict=return_dict, **kwargs)
+        if is_flux:
+            tokens=flux3.pad_tokens(tokens,source_pad)
         state["active"] = True
         prev_layer_idx = _prepare_layer(self)
         cond_stage = getattr(self, "cond_stage_model", None)

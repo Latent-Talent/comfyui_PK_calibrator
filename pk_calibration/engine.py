@@ -54,6 +54,7 @@ from .prompt_corpus import gather_calibration_prompts  # noqa: E402
 
 
 from .registry import COMFY_PRESETS
+from . import flux3
 
 
 def proportional_source_layers(target_layers: list[int], target_num_layers: int, source_num_layers: int) -> list[int]:
@@ -165,9 +166,12 @@ def _load_comfy_clip(ckpt_path: str, clip_type_name: str):
     return comfy.sd.load_clip(ckpt_paths=[ckpt_path], clip_type=clip_type)
 
 
-def _tokenize_prompt_ids(clip: Any, formatted: str, strip_prefix_mode: str, max_length: int) -> tuple[list[int], int]:
+def _tokenize_prompt_ids(clip: Any, formatted: str, strip_prefix_mode: str, max_length: int, *, flux=False) -> tuple[list[int], int]:
     """Tokenize `formatted` with ComfyUI's tokenizer and return `(full_ids, prefix_cut)`."""
     tok_dict = clip.tokenize(formatted)
+    if flux:
+        tok_dict=flux3.pad_tokens(tok_dict,flux3.pad_id(clip),max_length)
+        return [int(p[0]) for p in next(iter(tok_dict.values()))[0]],0
     pairs = None
     for v in tok_dict.values():
         if isinstance(v, list) and v and isinstance(v[0], list):
@@ -471,12 +475,18 @@ def main(argv: list[str] | None = None) -> int:
         src_inner = _inner_clip_models(src_clip.cond_stage_model)[0]
         src_num_layers = int(src_inner.num_layers)
         src_hf_tok = _get_hf_tokenizer(src_clip)
+        is_flux=preset.name=="flux3"
+        if is_flux:
+            flux3.validate_source(src_clip)
+            src_pad=flux3.pad_id(src_clip)
+            if args.concat_source_layers:
+                raise ValueError("FLUX.3 requires independent projections for its eight layers.")
 
         src_full_ids: list[list[int]] = []
         src_cuts: list[int] = []
         src_post_ids: list[list[int]] = []
         for text in formatted:
-            ids, cut = _tokenize_prompt_ids(src_clip, text, preset.strip_prefix_mode, args.max_length)
+            ids, cut = _tokenize_prompt_ids(src_clip, text, preset.strip_prefix_mode, args.max_length, flux=is_flux)
             src_full_ids.append(ids)
             src_cuts.append(cut)
             src_post_ids.append(ids[cut:])
@@ -497,11 +507,16 @@ def main(argv: list[str] | None = None) -> int:
             src_layers: str | list[int] = src_override
         elif isinstance(target_layers_eff, list):
             # Target Qwen3-VL-4B / 8B has 36 layers for Krea 2
-            assumed_tgt_layers = 36 if preset.name == "krea2" else max(target_layers_eff) + 1
+            assumed_tgt_layers = 36 if preset.name in ("krea2","flux3") else max(target_layers_eff) + 1
             src_layers = proportional_source_layers(target_layers_eff, assumed_tgt_layers, src_num_layers)
         else:
             src_layers = target_layers_eff
 
+        if is_flux:
+            if target_layers_eff!=list(flux3.LAYERS):
+                raise ValueError("FLUX.3 target layers must match its native eight taps.")
+            if not isinstance(src_layers,list) or len(src_layers)!=8 or any(not 0<=k<src_num_layers for k in src_layers) or len(set(src_layers))!=8 or src_layers!=sorted(src_layers):
+                raise ValueError("FLUX.3 requires eight distinct increasing source layer taps within the source model.")
         print(
             f"[pass 1/2] source num_layers={src_num_layers}, source_layers={src_layers}, "
             f"sample post-cut len={len(src_post_ids[0])}",
@@ -532,12 +547,17 @@ def main(argv: list[str] | None = None) -> int:
         tgt_inner = _inner_clip_models(tgt_clip.cond_stage_model)[0]
         tgt_num_layers = int(tgt_inner.num_layers)
         tgt_hf_tok = _get_hf_tokenizer(tgt_clip)
+        if is_flux:
+            from comfy.text_encoders.flux import Flux3TEModel
+            if tgt_clip_type!="flux3" or not isinstance(tgt_clip.cond_stage_model,Flux3TEModel) or tgt_num_layers!=flux3.TARGET_DEPTH:
+                raise ValueError("Choose FLUX.3 native Qwen3-VL-4B as the target checkpoint and flux3 as target type.")
+            tgt_pad=flux3.pad_id(tgt_clip)
 
         tgt_full_ids: list[list[int]] = []
         tgt_cuts: list[int] = []
         tgt_post_ids: list[list[int]] = []
         for text in formatted:
-            ids, cut = _tokenize_prompt_ids(tgt_clip, text, preset.strip_prefix_mode, args.max_length)
+            ids, cut = _tokenize_prompt_ids(tgt_clip, text, preset.strip_prefix_mode, args.max_length, flux=is_flux)
             tgt_full_ids.append(ids)
             tgt_cuts.append(cut)
             tgt_post_ids.append(ids[cut:])
@@ -549,14 +569,21 @@ def main(argv: list[str] | None = None) -> int:
         total_src_tok = 0
         total_matched = 0
         for i in range(len(formatted)):
-            si, ti, cm = align_token_sequences(
-                src_post_ids[i],
-                tgt_post_ids[i],
-                src_hf_tok,
-                tgt_hf_tok,
-                suffix_tokens=preset.suffix_tokens,
-                same_tokenizer=same_tok,
-            )
+            if is_flux:
+                def align_body(a,b):
+                    return align_token_sequences(a,b,src_hf_tok,tgt_hf_tok,
+                        suffix_tokens=0,same_tokenizer=(a==b))
+                si,ti,cm=flux3.alignment_with_padding(src_post_ids[i],tgt_post_ids[i],
+                    src_pad,tgt_pad,align_body)
+            else:
+                si, ti, cm = align_token_sequences(
+                    src_post_ids[i],
+                    tgt_post_ids[i],
+                    src_hf_tok,
+                    tgt_hf_tok,
+                    suffix_tokens=preset.suffix_tokens,
+                    same_tokenizer=same_tok,
+                )
             aligned_src_idx.append(si)
             aligned_tgt_idx.append(ti)
             aligned_content.append(cm)
@@ -595,6 +622,8 @@ def main(argv: list[str] | None = None) -> int:
             cache_dir=cache_dir,
             tag="tgt",
         )
+        if is_flux and (n_taps_tgt!=8 or d_target!=flux3.DIM):
+            raise ValueError("Native FLUX.3 target returned unexpected layer or feature dimensions.")
         concat_src = bool(args.concat_source_layers)
         if concat_src:
             assert n_taps_tgt == 1, f"--concat-source-layers requires a single-layer target, got {n_taps_tgt}"
@@ -686,7 +715,7 @@ def main(argv: list[str] | None = None) -> int:
         flatten_layers=preset.flatten_layers if not concat_src else False,
         num_layers=n_fit_layers,
         dataset=dataset_label,
-        notes=f"comfy_native; same_tokenizer={same_tok}; aligned={match_pct:.1f}%; concat_src={concat_src}",
+        notes=f"comfy_native; same_tokenizer={same_tok}; aligned={match_pct:.1f}%; concat_src={concat_src}"+("; flux3_pad80_sample8; text_only" if is_flux else ""),
     )
 
     out_dir = Path(args.out_dir)
