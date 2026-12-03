@@ -1,15 +1,24 @@
 // Pure integer allocation. UI preferences are relative; quotas are actual counts.
-export function allocate(total,capacities,preferences=null,fixed=null){
+export function allocate(total,capacities,preferences=null,fixed=null,locks={}){
     const names=Object.keys(capacities).sort();
     const caps=Object.fromEntries(names.map(n=>[n,Math.max(0,Math.floor(capacities[n]))]));
     const goal=Math.max(0,Math.min(Math.floor(total),names.reduce((a,n)=>a+caps[n],0)));
     const result=Object.fromEntries(names.map(n=>[n,0]));
     let left=goal;
     let active=names.filter(n=>caps[n]>0);
-    if(fixed&&Object.hasOwn(caps,fixed.name)){
+    // Locked quotas are exact counts, including zero. Never silently reduce them.
+    for(const n of names){
+        if(!Object.hasOwn(locks,n))continue;
+        const count=locks[n];
+        if(!Number.isInteger(count)||count<0||count>caps[n])return null;
+        result[n]=count;left-=count;
+        active=active.filter(k=>k!==n);
+    }
+    if(left<0)return null;
+    if(fixed&&active.includes(fixed.name)){
         const n=fixed.name;
-        const others=names.reduce((a,k)=>a+(k===n?0:caps[k]),0);
-        result[n]=Math.max(0,goal-others,Math.min(caps[n],goal,Math.round(fixed.count)));
+        const others=active.reduce((a,k)=>a+(k===n?0:caps[k]),0);
+        result[n]=Math.max(0,left-others,Math.min(caps[n],left,Math.round(fixed.count)));
         left-=result[n];
         active=active.filter(k=>k!==n);
     }

@@ -1,8 +1,8 @@
 import { help, tip, fieldTip } from "./setting_help.js";
 import {createWordTags} from "./prompt_word_tags.js";
-import {allocate} from "./prepare_allocation.js";
+import {allocate} from "./prepare_allocation.js?v=2";
 // Application-wide preparation settings persist in the open browser session.
-const session={weights:Object.create(null),preferences:null,name:"",preset:"Balanced lengths",total:"2000",validation:"150",
+const session={weights:Object.create(null),locks:Object.create(null),preferences:null,name:"",preset:"Balanced lengths",total:"2000",validation:"150",
                seed:"42",min_words:"1",max_words:"0",ratings:31,include_unknown:true,balance:true,popular:false};
 
 export function createPreparePanel(panel,{el,field,request}){
@@ -11,9 +11,9 @@ export function createPreparePanel(panel,{el,field,request}){
     el("h3","Source composition",head);
     const reset=el("button","Reset proportional",head);reset.disabled=true;
     const refreshButton=el("button","Refresh",head);
-    tip(reset,"Allocate according to filtered eligible source sizes. Shared prompts are verified by Preview coverage.");
+    tip(reset,"Reset unlocked allocations according to filtered eligible source sizes. Locked counts remain fixed. Shared prompts are verified by Preview coverage.");
     const list=el("div","",panel);list.className="pk-scroll-list";list.classList.add("pk-prepare-sources");
-    el("p","Selected sources share the requested total. Adjust a slider to rebalance the others; duplicate prompts are used only once.",panel).className="pk-word-hint";
+    el("p","Selected sources share the requested total. Adjust a slider to rebalance unlocked sources. Lock a source to keep its prompt count fixed; duplicate prompts are used only once.",panel).className="pk-word-hint";
     const name=field(panel,"Prepared dataset name","input",session.name);name.maxLength=80;
     const preset=field(panel,"Preparation preset","select",session.preset,["Balanced lengths","Random sample","Popular + balanced","Custom"]);
     const grid=el("div","",panel);grid.className="pk-grid";
@@ -141,40 +141,50 @@ export function createPreparePanel(panel,{el,field,request}){
         const ready=!!capacities&&names.every(n=>Object.hasOwn(capacities,n))&&total>0&&names.length>0;
         const cap=ready?Object.fromEntries(names.map(n=>[n,capacities[n]])):{};
         const goal=ready?Math.min(total,uniqueCapacity):0;
-        plan=ready?allocate(goal,cap,session.preferences,fixed):null;
+        const lockedNames=names.filter(n=>Object.hasOwn(session.locks,n));
+        const lockedTotal=lockedNames.reduce((sum,n)=>sum+session.locks[n],0);
+        const lockConflict=ready&&(lockedTotal>goal||lockedNames.some(n=>session.locks[n]>cap[n]));
+        plan=ready?allocate(goal,cap,session.preferences,fixed,session.locks):null;
         if(fixed&&plan)session.preferences={...plan};
         const allocated=plan?Object.values(plan).reduce((a,b)=>a+b,0):0;
         for(const [n,ui] of rowsByName){
             const selected=Object.hasOwn(session.weights,n);
             ui.cb.disabled=busy;ui.usage.hidden=!selected;
             if(!selected)continue;
+            const locked=Object.hasOwn(session.locks,n);
+            ui.lock.checked=locked;ui.lock.disabled=busy||(!locked&&!plan);
+            ui.lock.setAttribute("aria-label",(locked?"Unlock":"Lock")+" contribution from "+n);
             if(!plan){
-                ui.share.textContent="—";
-                ui.count.textContent=capacities?"Set a valid target.":"Waiting for eligible prompt counts…";
+                ui.share.textContent=locked&&total?pct(session.locks[n],total):"—";
+                ui.count.textContent=locked?"Locked at "+fmt(session.locks[n])+" prompts"+(ready?" · "+fmt(cap[n])+" eligible":""):
+                    lockConflict?"Resolve locked allocations.":capacities?"Set a valid target.":"Waiting for eligible prompt counts…";
                 ui.slider.disabled=true;ui.slider.value="0";
                 ui.fill.style.width="0%";continue;
             }
             const count=plan[n],available=cap[n];
-            const other=names.reduce((sum,k)=>sum+(k===n?0:cap[k]),0);
-            const min=Math.max(0,allocated-other),max=Math.min(available,allocated);
+            const other=names.reduce((sum,k)=>sum+(k===n||Object.hasOwn(session.locks,k)?0:cap[k]),0);
+            const remainder=allocated-lockedTotal;
+            const min=locked?count:Math.max(0,remainder-other),max=locked?count:Math.min(available,remainder);
             ui.slider.min=String(min);ui.slider.max=String(max);ui.slider.value=String(count);
-            ui.slider.disabled=busy||min===max;
+            ui.slider.disabled=busy||locked||min===max;
             ui.slider.setAttribute("aria-valuetext",pct(count,total)+" of target, "+fmt(count)+" prompts");
             const actual=verified?.requested?.[n]===count?verified.selected[n]:undefined;
             ui.share.textContent=pct(count,total)+(actual!==undefined&&actual!==count?" → "+pct(actual,total):"");
-            ui.count.textContent=fmt(count)+" / "+fmt(available)+" eligible · "+pct(count,available)+" used"+
+            ui.count.textContent=fmt(count)+" / "+fmt(available)+" eligible · "+pct(count,available)+" used"+(locked?" · locked":"")+
                 (actual!==undefined?" · verified "+fmt(actual):"");
             ui.fill.style.width=pct(actual??count,available);
         }
-        reset.disabled=busy||!ready||names.length<2;
+        reset.disabled=busy||!ready||!plan||names.length-lockedNames.length<2;
         if(!names.length)composition.textContent="Select source sets.";
         else if(!total)composition.textContent="Enter a valid total prompt count.";
+        else if(lockConflict)composition.textContent="Locked counts exceed eligible capacity or the target. Unlock a source, increase the total, or adjust filters.";
         else if(!plan)composition.textContent="Checking filtered source capacities…";
         else{
             const actual=verified&&names.every(n=>verified.requested[n]===plan[n])?verified.count:undefined;
             composition.textContent=fmt(allocated)+" / "+fmt(total)+" allocated ("+pct(allocated,total)+") · "+
                 fmt(uniqueCapacity)+" unique available"+
-                (allocated<total?" · shortfall "+fmt(total-allocated):"")+
+                (lockedNames.length?" · "+lockedNames.length+" locked ("+fmt(lockedTotal)+" prompts)":"")+
+                (allocated<total?" · shortfall "+fmt(total-allocated)+(lockedNames.length?" — unlock or adjust sources":""):"")+
                 (actual!==undefined?" · verified "+fmt(actual)+" / "+fmt(total):" · estimated until preview");
         }
         preview.disabled=busy||!plan;
@@ -187,7 +197,7 @@ export function createPreparePanel(panel,{el,field,request}){
         items=data.filter(x=>!x.incomplete);
         list.replaceChildren();rowsByName.clear();
         const valid=new Set(items.map(x=>x.name));
-        for(const k of Object.keys(session.weights))if(!valid.has(k))delete session.weights[k];
+        for(const k of Object.keys(session.weights))if(!valid.has(k)){delete session.weights[k];delete session.locks[k];}
         if(prior!==Object.keys(session.weights).sort().join("\0")){
             session.preferences=null;clearPreview();scheduleWords(true);
         }
@@ -201,21 +211,32 @@ export function createPreparePanel(panel,{el,field,request}){
             const line=el("div","",usage);line.className="pk-prepare-share";
             const share=el("strong","—",line);
             const count=el("small","",line);
-            const slider=el("input","",usage);slider.type="range";slider.className="pk-prepare-slider";slider.step="1";slider.min="0";slider.max="1";slider.value="0";slider.disabled=true;
+            const sliderRow=el("div","",usage);sliderRow.className="pk-prepare-slider-row";
+            const slider=el("input","",sliderRow);slider.type="range";slider.className="pk-prepare-slider";slider.step="1";slider.min="0";slider.max="1";slider.value="0";slider.disabled=true;
             slider.setAttribute("aria-label","Contribution to target from "+item.name);
-            tip(slider,"Percentage of the target dataset, limited by available prompts and the other selected sources. Moving this slider proportionally rebalances the others.");
+            tip(slider,"Percentage of the target dataset, limited by available prompts and the other unlocked sources. Moving this slider proportionally rebalances unlocked sources.");
+            const lock=checkbox(sliderRow,"Lock",Object.hasOwn(session.locks,item.name));
+            lock.parentElement.classList.add("pk-prepare-lock");
+            tip(lock,"Keep this exact prompt count fixed when changing other sliders, the target total, or resetting proportions. Unlock to redistribute it.");
             const track=el("div","",usage);track.className="pk-prepare-utilization";
             const fill=el("div","",track);
-            rowsByName.set(item.name,{cb,usage,share,count,slider,fill});
+            rowsByName.set(item.name,{cb,usage,share,count,slider,fill,lock});
             cb.onchange=()=>{
                 if(cb.checked&&Object.keys(session.weights).length>=50){
                     cb.checked=false;status.textContent="Select at most 50 source sets.";return;
                 }
-                if(cb.checked)session.weights[item.name]=1;else delete session.weights[item.name];
+                if(cb.checked)session.weights[item.name]=1;else{delete session.weights[item.name];delete session.locks[item.name];}
                 session.preferences=null;clearPreview();scheduleWords(true);
             };
+            lock.onchange=()=>{
+                if(busy)return;
+                if(plan)session.preferences={...plan};
+                if(lock.checked&&plan)session.locks[item.name]=plan[item.name];
+                else delete session.locks[item.name];
+                clearPreview();showComposition();
+            };
             slider.oninput=()=>{
-                if(busy||!plan)return;
+                if(busy||!plan||Object.hasOwn(session.locks,item.name))return;
                 const requested=Number(slider.value);
                 // Hold the other current allocations in proportion while editing.
                 session.preferences={...plan};clearPreview();

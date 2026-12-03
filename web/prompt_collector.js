@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { createProcessPanel } from "./prompt_processor.js";
-import { createPreparePanel } from "./prompt_prepare.js";
+import { createPreparePanel } from "./prompt_prepare.js?v=2";
 import { createReview } from "./prompt_review.js";
 import { createCalibrate } from "./prompt_calibrate.js";
 import { help, tip, fieldTip } from "./setting_help.js";
@@ -115,6 +115,9 @@ function openCollector() {
       .pk-prompt-collector .pk-prepare-share{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px}
       .pk-prompt-collector .pk-prepare-share strong{font-size:14px;font-variant-numeric:tabular-nums}
       .pk-prompt-collector .pk-prepare-share small{font-size:11px;color:var(--pk-muted)}
+      .pk-prompt-collector .pk-prepare-slider-row{display:flex;align-items:center;gap:10px;min-width:0}
+      .pk-prompt-collector .pk-prepare-slider-row input.pk-prepare-slider{flex:1 1 auto;min-width:0}
+      .pk-prompt-collector .pk-prepare-lock{flex:none;white-space:nowrap;font-size:12px;cursor:pointer}
       .pk-prompt-collector input.pk-prepare-slider[type=range]{width:100%;height:22px;min-height:22px;margin:0;padding:0;border:0;background:transparent;accent-color:var(--pk-focus);cursor:pointer}
       .pk-prompt-collector input.pk-prepare-slider:disabled{cursor:default}
       .pk-prompt-collector .pk-prepare-utilization{height:4px;overflow:hidden;border-radius:3px;background:var(--pk-border)}
