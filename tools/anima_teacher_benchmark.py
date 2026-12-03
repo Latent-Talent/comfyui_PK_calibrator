@@ -34,7 +34,8 @@ def cases(rows,split="validation",limit=20,seeds=(42,),sample_seed=42):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("snapshot",type=Path)
+    parser.add_argument("snapshot",type=Path,help="Prepared JSONL snapshot, or prompt-library directory when --dataset is supplied.")
+    parser.add_argument("--dataset",help="Load a prepared dataset directly from this prompt-library directory.")
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--split",choices=("validation","train"),default="validation")
     parser.add_argument("--limit",type=int,default=20)
@@ -43,8 +44,18 @@ def main():
     args=parser.parse_args()
     if args.limit<1 or any(not 0<=s<2**64 for s in args.seeds) or len(set(args.seeds))!=len(args.seeds):
         parser.error("Use a positive limit and distinct unsigned 64-bit seeds.")
-    with args.snapshot.open(encoding="utf-8") as stream:
-        rows=[json.loads(line) for line in stream if line.strip()]
+    if args.dataset:
+        from prompt_library import PromptLibrary
+        if not (args.snapshot/"library.sqlite3").is_file():
+            parser.error("The supplied prompt-library directory does not contain library.sqlite3.")
+        library=PromptLibrary(args.snapshot)
+        info=library.describe(args.dataset)
+        if info["kind"]!="prepared" or not info["metadata"].get("semantic_pairs"):
+            parser.error("Select a prepared Anima semantic dataset.")
+        rows=library.rows(args.dataset)
+    else:
+        with args.snapshot.open(encoding="utf-8") as stream:
+            rows=[json.loads(line) for line in stream if line.strip()]
     result=list(cases(rows,args.split,args.limit,args.seeds,args.sample_seed))
     with args.output.open("x",encoding="utf-8") as stream:
         for row in result: stream.write(json.dumps(row,ensure_ascii=False)+"\n")

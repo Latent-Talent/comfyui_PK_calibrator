@@ -69,6 +69,8 @@ def config(data):
         if not rows: raise ValueError("Selected dataset is empty.")
         if info["kind"]=="prepared":
             meta=info["metadata"]
+            if meta.get("semantic_pairs") or any(row.get("prepared_semantic_pair") is True for row in rows):
+                raise ValueError("This Anima semantic snapshot is for teacher benchmarking. Adapter-aware semantic training is not implemented yet.")
             cfg.update(quality="custom",num_prompts=meta["count"],val_prompts=meta["validation"],
                        append_hf_prompts=False,prepared=True)
     if cfg["custom_prompts"].strip() and cfg["prompts_file"].strip():
@@ -135,6 +137,7 @@ async def options(request):
             info=lib.describe(item["name"])
             row=dict(item,kind=info["kind"])
             if row["kind"]=="prepared":
+                if info["metadata"].get("semantic_pairs"):continue
                 row["validation"]=info["metadata"].get("validation")
             sets.append(row)
         return dict(models=runner.choices(),clip_types=runner.clip_types(),target_types=runner.clip_types(True),

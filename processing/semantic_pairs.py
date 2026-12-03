@@ -41,7 +41,7 @@ def student_row(row):
     # Filter and balance on the original prompt. Ratings/popularity describe
     # the original input, not the unverified teacher rewrite.
     for field in ("rating_bits","stats"):
-        prior="rewrite_original_"+field
-        if row.get("rewrite_changed") and prior in row:
-            out[field]=row[prior]
+        prior="semantic_student_"+field
+        out.pop(field,None)
+        if prior in row:out[field]=row[prior]
     return out

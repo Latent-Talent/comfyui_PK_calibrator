@@ -17,6 +17,9 @@ class SemanticPairsTests(unittest.TestCase):
         self.assertIsNone(validated(dict(row,rewrite_failed=True)))
         self.assertIsNone(validated(derived(row,"ordinary edit")))
         self.assertIsNotNone(validated(derived({"prompt":"same"},"same",semantic=True)))
+        earlier=derived({"prompt":"source","rating_bits":1},"unrated edit")
+        new=derived(earlier,"semantic edit",semantic=True)
+        self.assertNotIn("rating_bits",student_row(new))
 
     def test_prepare_uses_student_identity_and_excludes_fallback(self):
         with tempfile.TemporaryDirectory() as root:
