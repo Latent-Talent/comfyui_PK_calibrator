@@ -5,6 +5,7 @@ import { createPreparePanel } from "./prompt_prepare.js";
 import { createReview } from "./prompt_review.js";
 import { createCalibrate } from "./prompt_calibrate.js";
 import { help, tip, fieldTip } from "./setting_help.js";
+import {installModalInteraction} from "./modal_interaction.js";
 
 const root = "/pk_calibrator";
 let dialog = null;
@@ -49,17 +50,27 @@ function field(parent, label, tag, value, options) {
     return fieldTip(input, help[label]);
 }
 
+function toggleCollector(){
+    if(dialog?.open)dialog.close();
+    else if(!dialog)openCollector();
+}
+
 function openCollector() {
-    if (dialog?.open) return;
+    if (dialog) return;
     const modalHost=el("div","",document.body);
+    modalHost.style.cssText="position:fixed;inset:0;z-index:10000;pointer-events:none";
+    modalHost.setAttribute("role","dialog");modalHost.setAttribute("aria-modal","true");
+    modalHost.setAttribute("aria-label","Plato Keys Dataset Manager");
     const shadow=modalHost.attachShadow({mode:"open"});
+    const shade=el("div","",shadow);shade.className="pk-modal-shade";shade.setAttribute("aria-hidden","true");
     const d = dialog = el("dialog", "", shadow);
     d.className = "pk-prompt-collector";
     const style = el("style", "", shadow);
     style.textContent = `
-      .pk-prompt-collector{--pk-bg:var(--comfy-menu-bg,#242424);--pk-text:var(--input-text,#eee);--pk-input:var(--comfy-input-bg,#303030);--pk-border:var(--border-color,#555);--pk-muted:var(--descrip-text,#b6b6b6);--pk-primary:#246a9c;--pk-primary-hover:#2b7eb8;--pk-primary-text:#fff;--pk-focus:#64a9d8;--pk-panel:var(--comfy-input-bg,#303030);--pk-error:var(--error-text,#f08080);color-scheme:dark;background:var(--pk-bg);color:var(--pk-text);border:1px solid var(--pk-border);border-radius:12px;width:min(960px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:90vh;max-height:90dvh;padding:0;box-sizing:border-box;font:14px/1.4 system-ui,sans-serif;overflow:hidden;overflow-wrap:anywhere;container-type:inline-size;margin:auto;}
+      .pk-prompt-collector{--pk-bg:var(--comfy-menu-bg,#242424);--pk-text:var(--input-text,#eee);--pk-input:var(--comfy-input-bg,#303030);--pk-border:var(--border-color,#555);--pk-muted:var(--descrip-text,#b6b6b6);--pk-primary:#246a9c;--pk-primary-hover:#2b7eb8;--pk-primary-text:#fff;--pk-focus:#64a9d8;--pk-panel:var(--comfy-input-bg,#303030);--pk-error:var(--error-text,#f08080);color-scheme:dark;background:var(--pk-bg);color:var(--pk-text);border:1px solid var(--pk-border);border-radius:12px;position:fixed;inset:0 var(--pk-rail-right,0px) 0 var(--pk-rail-left,0px);width:min(960px,calc(100vw - 24px - var(--pk-rail-left,0px) - var(--pk-rail-right,0px)));max-width:calc(100vw - 24px - var(--pk-rail-left,0px) - var(--pk-rail-right,0px));pointer-events:auto;max-height:90vh;max-height:90dvh;padding:0;box-sizing:border-box;font:14px/1.4 system-ui,sans-serif;overflow:hidden;overflow-wrap:anywhere;container-type:inline-size;margin:auto;}
       .pk-prompt-collector[open]{display:flex;flex-direction:column}
-      .pk-prompt-collector::backdrop{background:rgba(0,0,0,.55)}
+      .pk-modal-shade{position:absolute;inset:0;background:rgba(0,0,0,.55);pointer-events:auto;touch-action:none}
+      .pk-prompt-collector:focus{outline:none}
       .pk-prompt-collector[data-theme=light]{color-scheme:light;--pk-bg:var(--comfy-menu-bg,#fafafa);--pk-text:var(--input-text,#252525);--pk-input:var(--comfy-input-bg,#fff);--pk-border:var(--border-color,#c3c3c3);--pk-muted:var(--descrip-text,#595959);--pk-panel:var(--comfy-input-bg,#f2f2f2);--pk-error:var(--error-text,#a52424);--pk-focus:#246a9c}
       .pk-prompt-collector h2,.pk-prompt-collector h3{font-size:15px;line-height:1.3;font-weight:600;margin:0 0 8px}
       .pk-prompt-collector h4{font-size:14px;line-height:1.3;margin:8px 0;font-weight:600}
@@ -582,6 +593,7 @@ function openCollector() {
         }
     };
     refresh.onclick = loadSets;
+    const interaction=installModalInteraction(modalHost,d,shade);
     d.addEventListener("close", () => {
         closed = true;
         clearInterval(timer);
@@ -592,16 +604,18 @@ function openCollector() {
         remember();
         key.value = "";
         modalHost.remove();
+        interaction.dispose();
         if (dialog === d) dialog = null;
     }, {once:true});
-    d.showModal();
+    d.show();
+    interaction.focus();
     const timer = setInterval(poll, 1000);
     loadSets(); loadCredential(); poll();
 }
 
 app.registerExtension({
     name: "PlatoKeys.PromptCollector",
-    commands: [{id: "platoKeys.datasetManager.open", label: "Dataset Manager", function: () => openCollector()}],
+    commands: [{id: "platoKeys.datasetManager.open", label: "Dataset Manager", function: () => toggleCollector()}],
     menuCommands: [{path: ["Plato Keys"], commands: ["platoKeys.datasetManager.open"]}],
     async setup(appInstance) {
         appInstance.extensionManager.registerSidebarTab({
@@ -610,7 +624,7 @@ app.registerExtension({
             // Current ComfyUI consumes the toggle when this returns true.
             // Do not activate a sidebar panel or disturb the currently open sidebar.
             onToggle: () => {
-                openCollector();
+                toggleCollector();
                 return true;
             },
             // Required for custom-tab registration. Older frontends without
@@ -624,7 +638,7 @@ app.registerExtension({
                     appInstance.extensionManager.command?.execute?.(
                         "Workspace.ToggleSidebarTab.plato-keys-dataset-manager"
                     );
-                    openCollector();
+                    toggleCollector();
                 });
             },
         });
