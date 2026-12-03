@@ -76,8 +76,21 @@ function openCollector() {
       .pk-prompt-collector .pk-set-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
       .pk-prompt-collector .pk-set-row label{min-width:0;overflow-wrap:anywhere}
       .pk-prompt-collector .pk-set-row .pk-weight{width:76px;max-width:100%}
-      .pk-prompt-collector .pk-filter-row{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.8fr) minmax(0,1.1fr) auto;gap:6px;align-items:center}
-      @container (max-width:520px){.pk-prompt-collector .pk-filter-row{grid-template-columns:minmax(0,1fr) auto}.pk-prompt-collector .pk-filter-row .pk-filter-field,.pk-prompt-collector .pk-filter-row .pk-filter-operator,.pk-prompt-collector .pk-filter-row .pk-filter-value{grid-column:1}.pk-prompt-collector .pk-filter-row .pk-filter-remove{grid-column:2;grid-row:1}}
+      .pk-prompt-collector .pk-filter-row{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.8fr) minmax(0,1.1fr) 32px;grid-template-areas:"field operator value remove";gap:6px;align-items:center}
+      .pk-prompt-collector .pk-filter-row.pk-filter-no-value{grid-template-columns:minmax(0,1.15fr) minmax(0,.8fr) 32px;grid-template-areas:"field operator remove"}
+      .pk-prompt-collector .pk-filter-field{grid-area:field}
+      .pk-prompt-collector .pk-filter-operator{grid-area:operator}
+      .pk-prompt-collector .pk-filter-value{grid-area:value}
+      .pk-prompt-collector .pk-filter-row :is(select,input){margin:0;font-size:13px}
+      .pk-prompt-collector .pk-filter-row datalist{display:none!important}
+      .pk-prompt-collector button.pk-filter-remove{grid-area:remove;width:32px;min-width:32px;max-width:32px;height:32px;min-height:32px;max-height:32px;display:grid;place-items:center;justify-self:end;margin:0;padding:0;font-size:19px;font-weight:400;line-height:1;background:transparent;border:1px solid var(--pico-muted-border-color,var(--border-color,#666));color:var(--pico-muted-color,var(--input-text,#ddd));border-radius:5px}
+      .pk-prompt-collector button.pk-filter-remove:not(:disabled):hover{color:var(--error-text,#e77);border-color:var(--error-text,#e77)}
+      .pk-prompt-collector .pk-filter-heading h3{font-size:14px;margin:0}
+      .pk-prompt-collector .pk-filter-heading button{font-size:12px;padding:5px 8px}
+      @container (max-width:520px){
+        .pk-prompt-collector .pk-filter-row,.pk-prompt-collector .pk-filter-row.pk-filter-no-value{grid-template-columns:minmax(0,1fr) 32px;grid-template-areas:"field remove" "operator ." "value ."}
+        .pk-prompt-collector .pk-filter-row.pk-filter-no-value{grid-template-areas:"field remove" "operator ."}
+      }
       @container (max-width:280px){.pk-prompt-collector .pk-set-row{grid-template-columns:minmax(0,1fr)}}
       .pk-prompt-collector .pk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:12px}
       .pk-prompt-collector label{display:flex;flex-direction:column;gap:5px}

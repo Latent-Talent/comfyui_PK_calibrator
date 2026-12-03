@@ -14,7 +14,7 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
     const box=el("fieldset","",parent);box.style.cssText="margin:16px 0;padding:12px;border:1px solid var(--border-color,#666);border-radius:6px";
     el("legend",review?"Filter prompts":"Prompt selection",box);
     const note=el("p",review?"Filter saved prompts for inspection.":"Filter the selected sets, then choose which matching prompts to process. Indexes start at 1.",box);
-    const head=el("div","",box);head.className="pk-head";
+    const head=el("div","",box);head.className="pk-head pk-filter-heading";
     el("h3","Metadata filters",head);
     const add=el("button","Add filter",head);
     const clear=el("button","Clear filters",head);
@@ -87,14 +87,19 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
                 }
                 if(info?.type==="number"&&info.min!==null)value.placeholder=info.min+" – "+info.max;
             }
-            value.hidden=["exists","missing"].includes(rule.operator);
-            const remove=el("button","×",row);remove.className="pk-filter-remove";remove.type="button";remove.setAttribute("aria-label","Remove filter");
+            function syncValue(){
+                const hidden=["exists","missing"].includes(rule.operator);
+                value.hidden=hidden;
+                row.classList.toggle("pk-filter-no-value",hidden);
+            }
+            syncValue();
+            const remove=el("button","×",row);remove.classList.add("pk-filter-remove","secondary","outline");remove.type="button";remove.setAttribute("aria-label","Remove filter");
             tip(key,info?info.present+" prompts have this field; "+info.missing+" are missing.":"This field is not present in the current inputs; the filter remains active.");
             tip(op,rating?"Match the exact stored rating, exclude it from rated records, or select rated/unrated records. Combined ratings are distinct values.":"Case-insensitive text comparison, numeric comparison, or field presence. Missing values never match comparisons.");
             tip(value,rating?"Select a named rating. Counts refer to the selected input sets. Combined labels preserve the original recorded classification.":"Enter a value or choose a suggestion when available.");
             tip(remove,"Remove this metadata rule.");
             key.onchange=()=>{rule.field=key.value;rule.value="";rule.operator=review?"exists":"equals";drawRules();filterChanged();};
-            op.onchange=()=>{rule.operator=op.value;value.hidden=["exists","missing"].includes(rule.operator);filterChanged();};
+            op.onchange=()=>{rule.operator=op.value;syncValue();filterChanged();};
             value.oninput=()=>{rule.value=value.value;filterChanged();};
             if(rating)value.onchange=()=>{rule.value=value.value;filterChanged();};
             remove.onclick=()=>{session.filters=session.filters.filter(r=>r!==rule);drawRules();filterChanged();};
