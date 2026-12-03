@@ -1,0 +1,4 @@
+# Generated Python bytecode and test cache; not user data.
+__pycache__/
+*.py[cod]
+.pytest_cache/

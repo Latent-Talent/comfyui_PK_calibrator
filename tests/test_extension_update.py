@@ -16,6 +16,8 @@ class ExtensionUpdateTests(unittest.TestCase):
         self.remote.mkdir()
         self.local=self.root/"local"
         self.git(self.remote,"init","-b","main")
+        (self.remote/".gitignore").write_text("__pycache__/\n*.py[cod]\n")
+        self.git(self.remote,"add",".gitignore")
         self.commit(self.remote,"one")
         self.git(self.root,"clone",str(self.remote),str(self.local))
         self.first=update.head(self.local)
@@ -52,6 +54,14 @@ class ExtensionUpdateTests(unittest.TestCase):
             update.install(self.first,self.latest,self.local)
         self.assertEqual((self.local/"example.txt").read_text(),"local edit")
         self.assertEqual(update.head(self.local),self.first)
+
+    def test_generated_bytecode_does_not_block_update(self):
+        cache=self.local/"__pycache__"
+        cache.mkdir()
+        (cache/"example.pyc").write_bytes(b"generated")
+        self.assertEqual(update.check(self.local)["status"],"available")
+        self.assertEqual(update.install(self.first,self.latest,self.local),self.latest)
+        self.assertTrue((cache/"example.pyc").exists())
 
     def test_untracked_file_blocks_install(self):
         (self.local/"local.txt").write_text("keep")

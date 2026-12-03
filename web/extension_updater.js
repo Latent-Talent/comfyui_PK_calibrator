@@ -49,6 +49,8 @@ export function createUpdater(parent,{el,request}){
                 // Keep the reason visible instead of silently resetting to an old cached state.
                 indicator.textContent="Update failed";
                 alert(e.message||"Update failed. Check again.");
+                // Resolve a possible completed checkout after a lost response.
+                queueMicrotask(()=>refresh(true));
             }
         }finally{busy=false;}
     };

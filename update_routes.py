@@ -1,6 +1,7 @@
 """Git update status and explicit installation routes; never restart ComfyUI."""
 import asyncio
 import time
+from urllib.parse import urlsplit
 from aiohttp import web
 from server import PromptServer
 from . import extension_update as updater, update_gate as gate
@@ -20,6 +21,24 @@ def response(data,status=200):
     return web.json_response(data,status=status,headers={"Cache-Control":"no-store"})
 
 
+def valid_request(request):
+    # Prevent simple cross-origin form submissions from invoking Git. This is
+    # defense in depth, not authentication; ComfyUI must remain trusted-only.
+    if request.content_type!="application/json":
+        return False
+    if request.headers.get("Sec-Fetch-Site")=="cross-site":
+        return False
+    origin=request.headers.get("Origin")
+    if origin:
+        try:
+            parsed=urlsplit(origin)
+            if parsed.scheme not in ("http","https") or parsed.netloc.lower()!=request.host.lower():
+                return False
+        except ValueError:
+            return False
+    return True
+
+
 def active_work():
     task=collector_routes.task
     return (gate.active_requests>0 or (task is not None and not task.done())
@@ -36,6 +55,8 @@ def view(data):
 @routes.post("/pk_calibrator/update/check")
 async def check(request):
     global cache,checked_at
+    if not valid_request(request):
+        return response({"error":"Update requests require same-origin JSON."},403)
     try:
         data=await request.json()
         if not isinstance(data,dict):
@@ -86,6 +107,8 @@ async def perform(expected,latest):
 
 @routes.post("/pk_calibrator/update/install")
 async def install(request):
+    if not valid_request(request):
+        return response({"error":"Update requests require same-origin JSON."},403)
     try:
         data=await request.json()
         if not isinstance(data,dict) or data.get("confirm") is not True:
