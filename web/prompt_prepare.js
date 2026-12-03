@@ -1,6 +1,7 @@
 import { help, tip, fieldTip } from "./setting_help.js";
 import {createWordTags} from "./prompt_word_tags.js";
 import {allocate} from "./prepare_allocation.js?v=2";
+import {availableDatasets} from "./prepare_dataset_picker.js";
 // Application-wide preparation settings persist in the open browser session.
 const session={weights:Object.create(null),locks:Object.create(null),preferences:null,name:"",preset:"Balanced lengths",total:"2000",validation:"150",
                seed:"42",min_words:"1",max_words:"0",ratings:31,include_unknown:true,balance:true,popular:false};
@@ -9,9 +10,20 @@ export function createPreparePanel(panel,{el,field,request}){
     el("p","Build an immutable calibration snapshot from your collected or processed sets.",panel);
     const head=el("div","",panel);head.className="pk-head";
     el("h3","Source composition",head);
+    const addDataset=el("button","Add dataset",head);addDataset.disabled=true;
+    addDataset.setAttribute("aria-expanded","false");addDataset.setAttribute("aria-controls","pk-prepare-dataset-picker");
     const reset=el("button","Reset proportional",head);reset.disabled=true;
     const refreshButton=el("button","Refresh",head);
     tip(reset,"Reset unlocked allocations according to filtered eligible source sizes. Locked counts remain fixed. Shared prompts are verified by Preview coverage.");
+    const picker=el("div","",panel);picker.id="pk-prepare-dataset-picker";picker.className="pk-prepare-picker";picker.hidden=true;
+    const pickerHead=el("div","",picker);pickerHead.className="pk-head";
+    el("strong","Available datasets",pickerHead);
+    const done=el("button","Done",pickerHead);
+    const search=el("input","",picker);search.type="search";search.placeholder="Search datasets…";
+    search.setAttribute("aria-label","Search available datasets");search.autocomplete="off";
+    const matches=el("div","",picker);matches.className="pk-scroll-list pk-prepare-picker-list";
+    matches.setAttribute("role","group");matches.setAttribute("aria-label","Available datasets");
+    const pickerStatus=el("small","",picker);pickerStatus.setAttribute("role","status");
     const list=el("div","",panel);list.className="pk-scroll-list";list.classList.add("pk-prepare-sources");
     el("p","Selected sources share the requested total. Adjust a slider to rebalance unlocked sources. Lock a source to keep its prompt count fixed; duplicate prompts are used only once.",panel).className="pk-word-hint";
     const name=field(panel,"Prepared dataset name","input",session.name);name.maxLength=80;
@@ -63,7 +75,7 @@ export function createPreparePanel(panel,{el,field,request}){
             catch{copyReport.textContent="Press Ctrl+C";}
         }
     };
-    let items=[],busy=false,opened=false,closed=false,wordTimer=null,wordRevision=0,wordRunning=false,wordPending=false;
+    let items=[],loaded=false,busy=false,opened=false,closed=false,wordTimer=null,wordRevision=0,wordRunning=false,wordPending=false;
     const fmt=n=>Number(n).toLocaleString();
     const pct=(n,d)=>d?(100*n/d).toFixed(1)+"%":"0.0%";
     const rowsByName=new Map();
@@ -135,6 +147,49 @@ export function createPreparePanel(panel,{el,field,request}){
         const n=Number(numbers.total.value);
         return numbers.total.value!==""&&numbers.total.checkValidity()&&Number.isInteger(n)?n:0;
     }
+    function setPicker(open,focus=true){
+        if(open&&(busy||!loaded||Object.keys(session.weights).length>=50))return;
+        picker.hidden=!open;
+        addDataset.setAttribute("aria-expanded",String(open));
+        if(open){renderPicker();if(focus)search.focus({preventScroll:true});}
+        else if(focus&&!addDataset.disabled)addDataset.focus({preventScroll:true});
+    }
+    function renderPicker(){
+        const selected=Object.keys(session.weights);
+        const available=availableDatasets(items,selected,search.value);
+        const atLimit=selected.length>=50;
+        matches.replaceChildren();
+        search.disabled=busy||atLimit;
+        for(const item of available){
+            const option=el("button","",matches);option.className="pk-secondary pk-prepare-picker-option";
+            el("span",item.name,option);
+            el("small",fmt(item.count)+" prompts",option);
+            option.disabled=busy||atLimit;
+            option.setAttribute("aria-label","Add dataset "+item.name+", "+fmt(item.count)+" prompts");
+            option.onclick=()=>{
+                if(busy||Object.hasOwn(session.weights,item.name)||Object.keys(session.weights).length>=50||
+                    !items.some(x=>x.name===item.name))return;
+                session.weights[item.name]=1;
+                selectionChanged();
+                if(Object.keys(session.weights).length>=50){setPicker(false,false);reset.focus({preventScroll:true});}
+                else search.focus({preventScroll:true});
+            };
+        }
+        const unadded=availableDatasets(items,selected,"").length;
+        pickerStatus.textContent=atLimit?"Maximum of 50 source datasets added.":
+            unadded===0?"All available datasets have been added.":available.length===0?"No datasets match your search.":
+            fmt(available.length)+" of "+fmt(unadded)+" available · select a dataset to add it.";
+    }
+    function selectionChanged(){
+        session.preferences=null;clearPreview();renderSelected();scheduleWords(true);
+        if(!picker.hidden)renderPicker();
+    }
+    addDataset.onclick=()=>setPicker(picker.hidden);
+    done.onclick=()=>setPicker(false);
+    search.addEventListener("input",renderPicker);
+    picker.addEventListener("keydown",e=>{
+        if(e.key==="Escape"){e.preventDefault();e.stopPropagation();setPicker(false);}
+    });
     function showComposition(fixed=null){
         const names=Object.keys(session.weights);
         const total=targetCount();
@@ -148,9 +203,7 @@ export function createPreparePanel(panel,{el,field,request}){
         if(fixed&&plan)session.preferences={...plan};
         const allocated=plan?Object.values(plan).reduce((a,b)=>a+b,0):0;
         for(const [n,ui] of rowsByName){
-            const selected=Object.hasOwn(session.weights,n);
-            ui.cb.disabled=busy;ui.usage.hidden=!selected;
-            if(!selected)continue;
+            ui.remove.disabled=busy;
             const locked=Object.hasOwn(session.locks,n);
             ui.lock.checked=locked;ui.lock.disabled=busy||(!locked&&!plan);
             ui.lock.setAttribute("aria-label",(locked?"Unlock":"Lock")+" contribution from "+n);
@@ -175,7 +228,9 @@ export function createPreparePanel(panel,{el,field,request}){
             ui.fill.style.width=pct(actual??count,available);
         }
         reset.disabled=busy||!ready||!plan||names.length-lockedNames.length<2;
-        if(!names.length)composition.textContent="Select source sets.";
+        addDataset.disabled=busy||!loaded||names.length>=50;
+        addDataset.title=names.length>=50?"At most 50 source datasets can be added.":"Search and add saved source datasets.";
+        if(!names.length)composition.textContent="No source datasets added.";
         else if(!total)composition.textContent="Enter a valid total prompt count.";
         else if(lockConflict)composition.textContent="Locked counts exceed eligible capacity or the target. Unlock a source, increase the total, or adjust filters.";
         else if(!plan)composition.textContent="Checking filtered source capacities…";
@@ -194,20 +249,32 @@ export function createPreparePanel(panel,{el,field,request}){
     function updateSets(data){
         if(closed)return;
         const prior=Object.keys(session.weights).sort().join("\0");
-        items=data.filter(x=>!x.incomplete);
-        list.replaceChildren();rowsByName.clear();
+        items=data.filter(x=>!x.incomplete);loaded=true;
         const valid=new Set(items.map(x=>x.name));
         for(const k of Object.keys(session.weights))if(!valid.has(k)){delete session.weights[k];delete session.locks[k];}
-        if(prior!==Object.keys(session.weights).sort().join("\0")){
-            session.preferences=null;clearPreview();scheduleWords(true);
-        }
-        if(!items.length)el("p","Collect or process a set first.",list);
-        for(const item of items){
+        const changed=prior!==Object.keys(session.weights).sort().join("\0");
+        if(changed){session.preferences=null;clearPreview();}
+        renderSelected();
+        if(changed)scheduleWords(true);
+        if(!picker.hidden)renderPicker();
+    }
+    function renderSelected(){
+        list.replaceChildren();rowsByName.clear();
+        const selected=Object.keys(session.weights);
+        const byName=new Map(items.map(x=>[x.name,x]));
+        if(!selected.length)el("p",!loaded?"Loading saved datasets…":items.length?"Use Add dataset to choose source sets.":"Collect or process a set first.",list).className="pk-word-hint";
+        for(const key of selected){
+            const item=byName.get(key);
+            if(!item)continue;
             const row=el("div","",list);row.className="pk-prepare-source";
-            const checked=Object.hasOwn(session.weights,item.name);
-            const cb=checkbox(row,item.name+" — "+fmt(item.count)+" prompts",checked);
-            fieldTip(cb,"Include this source in the eligible pool. Selected sources display a capacity-aware allocation slider.");
-            const usage=el("div","",row);usage.className="pk-prepare-usage";usage.hidden=!checked;
+            const heading=el("div","",row);heading.className="pk-prepare-source-heading";
+            const title=el("div","",heading);
+            el("strong",item.name,title);
+            el("small",fmt(item.count)+" prompts",title);
+            const remove=el("button","Remove",heading);
+            remove.setAttribute("aria-label","Remove dataset "+item.name);
+            tip(remove,"Remove this source from the preparation selection (does not delete the saved dataset).");
+            const usage=el("div","",row);usage.className="pk-prepare-usage";
             const line=el("div","",usage);line.className="pk-prepare-share";
             const share=el("strong","—",line);
             const count=el("small","",line);
@@ -220,13 +287,12 @@ export function createPreparePanel(panel,{el,field,request}){
             tip(lock,"Keep this exact prompt count fixed when changing other sliders, the target total, or resetting proportions. Unlock to redistribute it.");
             const track=el("div","",usage);track.className="pk-prepare-utilization";
             const fill=el("div","",track);
-            rowsByName.set(item.name,{cb,usage,share,count,slider,fill,lock});
-            cb.onchange=()=>{
-                if(cb.checked&&Object.keys(session.weights).length>=50){
-                    cb.checked=false;status.textContent="Select at most 50 source sets.";return;
-                }
-                if(cb.checked)session.weights[item.name]=1;else{delete session.weights[item.name];delete session.locks[item.name];}
-                session.preferences=null;clearPreview();scheduleWords(true);
+            rowsByName.set(item.name,{remove,share,count,slider,fill,lock});
+            remove.onclick=()=>{
+                if(busy)return;
+                delete session.weights[item.name];delete session.locks[item.name];
+                selectionChanged();
+                addDataset.focus({preventScroll:true});
             };
             lock.onchange=()=>{
                 if(busy)return;
@@ -294,8 +360,9 @@ export function createPreparePanel(panel,{el,field,request}){
             ...Object.fromEntries(Object.entries(numbers).map(([k,v])=>[k,Number(v.value)])),
             ...Object.fromEntries(Object.entries(toggles).map(([k,v])=>[k,v.checked])),ratings:session.ratings,...wordTags.settings(),allocation:{...plan}};
         busy=true;wordRevision++;clearTimeout(wordTimer);wordTags.setLocked(true);
-        preview.disabled=save.disabled=refreshButton.disabled=reset.disabled=true;
-        controls.forEach(i=>i.disabled=true);list.querySelectorAll("input").forEach(i=>i.disabled=true);
+        setPicker(false,false);
+        preview.disabled=save.disabled=refreshButton.disabled=reset.disabled=addDataset.disabled=true;
+        controls.forEach(i=>i.disabled=true);list.querySelectorAll("input,button").forEach(i=>i.disabled=true);
         status.textContent="Preparing local dataset…";
         try{
             const r=await request(commit?"/prepare/save":"/prepare/preview",data);
@@ -310,6 +377,6 @@ export function createPreparePanel(panel,{el,field,request}){
         }
     }
     preview.onclick=()=>run(false);save.onclick=()=>run(true);
-    showComposition();
+    renderSelected();
     return {refresh,updateSets,close(){closed=true;wordRevision++;clearTimeout(wordTimer);}};
 }

@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { createProcessPanel } from "./prompt_processor.js";
-import { createPreparePanel } from "./prompt_prepare.js?v=2";
+import { createPreparePanel } from "./prompt_prepare.js?v=3";
 import { createReview } from "./prompt_review.js";
 import { createCalibrate } from "./prompt_calibrate.js";
 import { help, tip, fieldTip } from "./setting_help.js";
@@ -111,7 +111,16 @@ function openCollector() {
       .pk-prompt-collector .pk-prepare-sources{display:grid;gap:5px;max-height:clamp(180px,40vh,440px);overflow-y:auto;scrollbar-gutter:stable;padding:2px 4px 2px 0}
       .pk-prompt-collector .pk-prepare-source{padding:5px 8px;border-bottom:1px solid var(--pk-border)}
       .pk-prompt-collector .pk-prepare-source label{margin:0;gap:6px}
-      .pk-prompt-collector .pk-prepare-usage{padding:6px 0 4px 20px;display:grid;gap:4px}
+      .pk-prompt-collector .pk-prepare-source-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      .pk-prompt-collector .pk-prepare-source-heading>div{min-width:0;display:grid;gap:1px}
+      .pk-prompt-collector .pk-prepare-source-heading small,.pk-prompt-collector .pk-prepare-picker small{font-size:11px;color:var(--pk-muted)}
+      .pk-prompt-collector .pk-prepare-source-heading button{flex:none;font-size:12px;padding:4px 8px;min-height:26px}
+      .pk-prompt-collector .pk-prepare-picker{display:grid;gap:7px;padding:9px;border:1px solid var(--pk-border);border-radius:6px;background:var(--pk-panel)}
+      .pk-prompt-collector .pk-prepare-picker-list{display:grid;gap:4px;max-height:clamp(120px,28vh,260px);overflow-y:auto;scrollbar-gutter:stable;align-content:start}
+      .pk-prompt-collector button.pk-prepare-picker-option{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;min-height:30px;padding:5px 8px}
+      .pk-prompt-collector .pk-prepare-picker-option span{min-width:0;overflow-wrap:anywhere}
+      .pk-prompt-collector .pk-prepare-picker-option small{flex:none;white-space:nowrap}
+      .pk-prompt-collector .pk-prepare-usage{padding:6px 0 4px;display:grid;gap:4px}
       .pk-prompt-collector .pk-prepare-share{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px}
       .pk-prompt-collector .pk-prepare-share strong{font-size:14px;font-variant-numeric:tabular-nums}
       .pk-prompt-collector .pk-prepare-share small{font-size:11px;color:var(--pk-muted)}
