@@ -13,7 +13,7 @@ def work(data,save):
     rows,report=prepare(lib,data)
     if save:
         if not report["ready"]:
-            raise ValueError("Requested composition cannot be satisfied. Preview and adjust counts or weights.")
+            raise ValueError("Requested composition cannot be satisfied. Preview and adjust source allocations, filters or total.")
         name=data.get("name")
         lib.publish(name,rows,kind="prepared",metadata=report)
         report["saved"]=name

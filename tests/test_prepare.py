@@ -1,7 +1,7 @@
 import unittest
 import tempfile
 from prompt_library import PromptLibrary
-from processing.prepare import prepare, quotas, inspect_words
+from processing.prepare import prepare, quotas, inspect_words, overlap_assignment
 from prepared_calibrate import prepared_prompts
 
 class PrepareTests(unittest.TestCase):
@@ -70,3 +70,45 @@ class PrepareTests(unittest.TestCase):
             self.assertFalse(report["ready"])
             self.assertEqual(rows,[])
             self.assertEqual(report["word_filter"]["after_unique"],0)
+
+
+    def test_capacity_counts_and_explicit_allocation(self):
+        with tempfile.TemporaryDirectory() as root:
+            lib=PromptLibrary(root)
+            lib.publish("A",[{"prompt":f"cat {i}"} for i in range(8)])
+            lib.publish("B",[{"prompt":f"dog {i}"} for i in range(30)])
+            data={"sources":[{"name":"A"},{"name":"B"}],"total":20,"validation":2,
+                  "allocation":{"A":8,"B":12}}
+            scan=inspect_words(lib,data)
+            self.assertEqual(scan["eligible_by_set"],{"A":8,"B":30})
+            rows,report=prepare(lib,data)
+            self.assertTrue(report["ready"])
+            self.assertEqual(report["selected"],data["allocation"])
+            self.assertEqual(len(rows),20)
+            for bad in ({"A":8}, {"A":-1,"B":21},{"A":10,"B":11}):
+                with self.assertRaises(ValueError):
+                    prepare(lib,dict(data,allocation=bad))
+            rows,report=prepare(lib,dict(data,allocation={"A":0,"B":20}))
+            self.assertTrue(report["ready"])
+            self.assertEqual(report["selected"],{"A":0,"B":20})
+
+    def test_overlap_assignment_repairs_greedy_conflict(self):
+        pools={"A":{"shared":{"prompt":"shared"},"exclusive":{"prompt":"exclusive"}},
+               "B":{"shared":{"prompt":"shared"}}}
+        result=overlap_assignment(pools,{"A":1,"B":1})
+        self.assertEqual([r["prompt"] for r in result["A"]],["exclusive"])
+        self.assertEqual([r["prompt"] for r in result["B"]],["shared"])
+        result=overlap_assignment(pools,{"A":2,"B":1})
+        self.assertEqual(sum(map(len,result.values())),2)
+
+    def test_explicit_shortfall_not_filled_silently(self):
+        with tempfile.TemporaryDirectory() as root:
+            lib=PromptLibrary(root)
+            lib.publish("A",[{"prompt":f"cat {i}"} for i in range(5)])
+            lib.publish("B",[{"prompt":f"dog {i}"} for i in range(30)])
+            data={"sources":[{"name":"A"},{"name":"B"}],"total":20,"validation":2,
+                  "allocation":{"A":10,"B":10}}
+            rows,report=prepare(lib,data)
+            self.assertFalse(report["ready"])
+            self.assertEqual(report["selected"],{"A":5,"B":10})
+            self.assertEqual(report["shortfall"],5)

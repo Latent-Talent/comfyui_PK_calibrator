@@ -50,6 +50,14 @@ def config(data):
     if out["max_words"] and out["max_words"] < out["min_words"]:
         raise ValueError("Maximum words must be at least minimum words.")
     out["word_tags"]=word_tag_configuration(data)
+    if "allocation" in data:
+        raw=data["allocation"]
+        if not isinstance(raw,dict) or set(raw)!=set(weights):
+            raise ValueError("Allocation must include every selected source exactly once.")
+        allocation={name:integer(raw,name,0,0,total) for name in weights}
+        if sum(allocation.values())>total:
+            raise ValueError("Source allocation exceeds the target prompt count.")
+        out["allocation"]=allocation
     return out
 
 
@@ -132,18 +140,107 @@ def inspect_words(library,data):
     if not isinstance(data,dict):
         raise ValueError("Invalid preparation settings.")
     # Autocomplete does not depend on requested quota or validation split.
-    cfg=config(dict(data,total=20,validation=1))
+    cfg=config(dict({k:v for k,v in data.items() if k!="allocation"},total=20,validation=1))
     pool=EligiblePool(cfg,data.get("word_query",""))
-    for _,rows in source_rows(library,cfg):
+    capacities={}
+    for name,rows in source_rows(library,cfg):
+        unique=set()
         for row in rows:
-            pool.accept(row)
-    return {"word_search":pool.tags.search_result(),"word_filter":pool.coverage()}
+            if pool.accept(row):
+                unique.add(normalized(row["prompt"]))
+        capacities[name]=len(unique)
+    return {"word_search":pool.tags.search_result(),"word_filter":pool.coverage(),
+            "eligible_by_set":capacities}
+
+
+def overlap_assignment(pools,desired):
+    """Find maximum feasible exact-quota assignment of unique prompt texts.
+
+    Group texts by identical source membership, avoiding a flow node for
+    every prompt. Seeded per-source order determines which texts are chosen.
+    Never transfer a quota to another source without user approval.
+    """
+    names=sorted(name for name in desired if desired[name]>0)
+    membership={}
+    for idx,name in enumerate(names):
+        for key in pools[name]:
+            membership[key]=membership.get(key,0)|(1<<idx)
+    groups=defaultdict(list)
+    for key,mask in membership.items():
+        groups[mask].append(key)
+    masks=sorted(groups)
+    sink=1+len(names)+len(masks)
+    graph=[[] for _ in range(sink+1)]
+
+    def edge(a,b,capacity):
+        forward=[b,capacity,len(graph[b])]
+        reverse=[a,0,len(graph[a])]
+        graph[a].append(forward)
+        graph[b].append(reverse)
+        return forward
+
+    for idx,name in enumerate(names):
+        edge(0,idx+1,desired[name])
+    links={}
+    for offset,mask in enumerate(masks):
+        node=1+len(names)+offset
+        size=len(groups[mask])
+        edge(node,sink,size)
+        bits=mask
+        while bits:
+            bit=bits&-bits
+            idx=bit.bit_length()-1
+            links[idx,mask]=edge(idx+1,node,size)
+            bits-=bit
+    # Dinic: all augmenting paths alternate through at most 50 sources.
+    while True:
+        level=[-1]*len(graph)
+        level[0]=0
+        queue=deque([0])
+        while queue:
+            a=queue.popleft()
+            for b,cap,_ in graph[a]:
+                if cap and level[b]<0:
+                    level[b]=level[a]+1
+                    queue.append(b)
+        if level[sink]<0:
+            break
+        pos=[0]*len(graph)
+        def push(a,amount):
+            if a==sink:
+                return amount
+            while pos[a]<len(graph[a]):
+                item=graph[a][pos[a]]
+                b,cap,rev=item
+                if cap and level[b]==level[a]+1:
+                    sent=push(b,min(amount,cap))
+                    if sent:
+                        item[1]-=sent
+                        graph[b][rev][1]+=sent
+                        return sent
+                pos[a]+=1
+            return 0
+        while push(0,50000):
+            pass
+    selected=defaultdict(list)
+    remaining={key:graph[link[0]][link[2]][1] for key,link in links.items()}
+    used=set()
+    # Any member of a group is interchangeable for quota feasibility.
+    # Traverse each source's original seeded order to preserve its preferences.
+    for idx,name in enumerate(names):
+        for key,row in pools[name].items():
+            link=(idx,membership[key])
+            if remaining.get(link,0)>0 and key not in used:
+                used.add(key)
+                remaining[link]-=1
+                selected[name].append(dict(row,prepared_from=name))
+    return selected
 
 
 def prepare(library,data):
     cfg=config(data)
     pool=EligiblePool(cfg)
-    desired=quotas(cfg["total"],cfg["weights"])
+    desired=cfg["allocation"] if "allocation" in cfg else quotas(cfg["total"],cfg["weights"])
     pools={}
     all_unique={}
     eligible_counts={}
@@ -159,16 +256,16 @@ def prepare(library,data):
         unique={}
         for row in ordered: unique.setdefault(normalized(row["prompt"]),row)
         eligible_counts[name]=len(unique)
-        pools[name]=iter(unique.values())
+        pools[name]=unique
     # Interleave sources proportionally to requested quotas. A global normalized
     # text key prevents the same prompt from entering either split twice.
-    seen=set()
     selected=defaultdict(list)
+    iterators={name:iter(pool.items()) for name,pool in pools.items()}
+    seen=set()
     active={k for k,v in desired.items() if v}
     while active:
         name=min(active,key=lambda k:(len(selected[k])/desired[k],k))
-        for row in pools[name]:
-            key=normalized(row["prompt"])
+        for key,row in iterators[name]:
             if key not in seen:
                 seen.add(key)
                 selected[name].append(dict(row,prepared_from=name))
@@ -177,6 +274,10 @@ def prepare(library,data):
             active.remove(name)
             continue
         if len(selected[name])>=desired[name]: active.remove(name)
+    # Only use the overlap solver when exact explicit quotas cannot be met
+    # by the usual seeded selection. Legacy weight requests retain old behavior.
+    if "allocation" in cfg and len(seen)<sum(desired.values()):
+        selected=overlap_assignment(pools,desired)
     actual={name:len(selected[name]) for name in desired}
     count=sum(actual.values())
     # Split by source to approximate the requested composition in validation too.
