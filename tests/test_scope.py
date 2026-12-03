@@ -53,3 +53,44 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual([r["prompt"] for r in matched],["two"])
         missing,_=scope.select_scope(rows,{"filters":[{"field":"rating_bits","operator":"missing"}]})
         self.assertEqual(len(missing),2)
+
+
+    def test_word_search_and_polarity(self):
+        rows=[{"prompt":"Portrait portrait, a CAT."},{"prompt":"portrait and dog"},
+              {"prompt":"catalog painting"},{"prompt":"cat sculpture"}]
+        tags=[{"word":"PORTRAIT","polarity":"include"},{"word":"dog","polarity":"exclude"}]
+        result,report=scope.select_scope(rows,{"word_tags":tags},tag_query="cat")
+        self.assertEqual(result,[rows[0]])
+        self.assertEqual(report["word_search"]["suggestions"],[{"word":"cat","count":2},{"word":"catalog","count":1}])
+        self.assertEqual(report["word_search"]["counts"],{"dog":1,"portrait":2})
+        self.assertEqual(report["word_search"]["base"],4)
+        result,_=scope.select_scope(rows,{"word_tags":[{"word":"cat","polarity":"include"}]})
+        self.assertEqual(result,[rows[0],rows[3]])
+
+    def test_word_tags_metadata_and_range(self):
+        rows=[{"prompt":"cat","source":"a"},{"prompt":"cat dog","source":"b"},
+              {"prompt":"cat bird","source":"a"},{"prompt":"dog","source":"a"}]
+        data={"filters":[{"field":"source","operator":"equals","value":"a"}],
+              "word_tags":[{"word":"cat","polarity":"include"}],
+              "scope":{"mode":"range","start":2,"count":1}}
+        result,report=scope.select_scope(rows,data,tag_query="dog")
+        self.assertEqual(result,[rows[2]])
+        self.assertEqual(report["word_search"]["counts"],{"cat":2})
+        self.assertEqual(report["word_search"]["suggestions"],[{"word":"dog","count":1}])
+        self.assertEqual((report["matched"],report["selected"]),(2,1))
+        rewritten,_=scope.scoped_rewrite(data,rows)
+        self.assertEqual(rewritten,result)
+
+    def test_invalid_word_tags(self):
+        for tags in ([{"word":"two words","polarity":"include"}],
+                     [{"word":"cat","polarity":"unknown"}],
+                     [{"word":"cat","polarity":"include"},{"word":"CAT","polarity":"exclude"}]):
+            with self.assertRaises(ValueError):
+                scope.select_scope(self.rows,{"word_tags":tags})
+
+    def test_negative_only_and_no_tags(self):
+        rows=[{"prompt":"cat"},{"prompt":"catalog"},{"prompt":"dog"}]
+        selected,_=scope.select_scope(rows,{"word_tags":[{"word":"cat","polarity":"exclude"}]})
+        self.assertEqual(selected,rows[1:])
+        selected,_=scope.select_scope(rows,{})
+        self.assertEqual(selected,rows)

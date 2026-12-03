@@ -53,12 +53,11 @@ scope_lock = asyncio.Lock()
 
 def inspect_scope(data):
     rows=load(data)
-    _,stages=select_scope(rows,data)
+    selected,stages=select_scope(rows,data,tag_query=data.get("word_query",""))
     if data.get("discover") is True:
         stages["fields"]=discover(rows)
     if data.get("processing_mode")=="gpu":
-        result,_=scoped_rewrite(data,rows)
-        stages["eligible_gpu"]=len(result)
+        stages["eligible_gpu"]=sum(bool(row["prompt"].strip()) for row in selected)
     elif data.get("exact_count") is True:
         result,_=scoped_process(data,rows)
         stages["after_cpu"]=len(result)

@@ -91,6 +91,22 @@ function openCollector() {
       .pk-prompt-collector button.pk-filter-remove:not(:disabled):hover{color:var(--error-text,#e77);border-color:var(--error-text,#e77)}
       .pk-prompt-collector .pk-filter-heading h3{font-size:14px;margin:0}
       .pk-prompt-collector .pk-filter-heading button{font-size:12px;padding:5px 8px}
+      .pk-prompt-collector .pk-word-tags{margin:12px 0 8px;padding:10px;border:1px solid var(--pk-border);border-radius:6px}
+      .pk-prompt-collector .pk-word-selected{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+      .pk-prompt-collector .pk-word-selected:empty{display:none}
+      .pk-prompt-collector .pk-word-chip{display:inline-flex;align-items:center;min-height:28px;max-width:100%;gap:0;border:1px solid var(--pk-border);border-radius:5px;background:var(--pk-input);overflow:hidden;font-size:12px}
+      .pk-prompt-collector .pk-word-chip .pk-word-label{padding:4px 7px;overflow-wrap:anywhere}
+      .pk-prompt-collector button.pk-word-toggle,.pk-prompt-collector button.pk-word-remove{flex:0 0 28px;width:28px;min-width:28px;height:28px;min-height:28px;padding:0;line-height:1;font-size:17px;display:grid;place-items:center;border:0;border-radius:0;background:transparent}
+      .pk-prompt-collector button.pk-word-toggle{border-right:1px solid var(--pk-border);color:#77bd8a;font-weight:600}
+      .pk-prompt-collector [data-theme=light] button.pk-word-toggle,.pk-prompt-collector[data-theme=light] button.pk-word-toggle{color:#247c3b}
+      .pk-prompt-collector .pk-word-chip[data-polarity=exclude] button.pk-word-toggle{color:var(--pk-error)}
+      .pk-prompt-collector button.pk-word-remove{border-left:1px solid var(--pk-border);color:var(--pk-error)}
+      .pk-prompt-collector button.pk-word-toggle:not(:disabled):hover,.pk-prompt-collector button.pk-word-remove:not(:disabled):hover{background:var(--pk-panel)}
+      .pk-prompt-collector .pk-word-suggestions{display:grid;max-height:180px;overflow:auto;gap:2px;padding:3px;border:1px solid var(--pk-border);border-radius:5px;margin:0 0 6px}
+      .pk-prompt-collector button.pk-word-option{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;font-size:13px;min-height:28px;padding:4px 8px;border:1px solid transparent;background:var(--pk-bg);color:var(--pk-text)}
+      .pk-prompt-collector button.pk-word-option span:last-child{color:var(--pk-muted);font-variant-numeric:tabular-nums}
+      .pk-prompt-collector button.pk-word-option.pk-word-active,.pk-prompt-collector button.pk-word-option:not(:disabled):hover{background:var(--pk-input);border-color:var(--pk-focus)}
+      .pk-prompt-collector p.pk-word-hint{font-size:12px;color:var(--pk-muted);margin:5px 0 0}
       @container (max-width:520px){
         .pk-prompt-collector .pk-filter-row,.pk-prompt-collector .pk-filter-row.pk-filter-no-value{grid-template-columns:minmax(0,1fr) 32px;grid-template-areas:"field remove" "operator ." "value ."}
         .pk-prompt-collector .pk-filter-row.pk-filter-no-value{grid-template-areas:"field remove" "operator ."}

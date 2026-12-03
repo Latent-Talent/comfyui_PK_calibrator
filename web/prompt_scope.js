@@ -1,4 +1,5 @@
 import {fieldTip,tip} from "./setting_help.js";
+import {createWordTags} from "./prompt_word_tags.js";
 const processingSession={mode:"all",count:"100",start:"1",seed:"42",filters:[]};
 const operators=["equals","not equals","contains","not contains","exists","missing",">=","<=",">","<"];
 const labels={source:"Source",input_set:"Input set",dataset_kind:"Dataset kind",base_model:"Base model",
@@ -20,6 +21,7 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
     const clear=el("button","Clear filters",head);
     tip(add,"Add a metadata comparison. All rules must match. Only fields present in the selected input are offered.");
     const rules=el("div","",box);rules.style.cssText="display:grid;gap:8px";
+    const wordTags=review?null:createWordTags(box,{el,field,session,onChange:()=>schedule(),onSearch:()=>schedule()});
     const grid=el("div","",box);grid.className="pk-grid";grid.hidden=review;
     const mode=field(grid,"Selection mode","select",session.mode,["all","random","range"]);
     for(const o of mode.options)o.textContent={all:"All matching prompts",random:"Random sample",range:"Range by index"}[o.value];
@@ -36,7 +38,7 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
     let available=[],revision=0,timer=null,running=false,pending=false,needDiscovery=true,needExact=false,closed=false,locked=false;
     function settings(){
         return {scope:{mode:mode.value,count:Number(count.value),start:Number(start.value),seed:Number(seed.value)},
-                filters:session.filters.map(r=>({...r}))};
+                filters:session.filters.map(r=>({...r})),...(wordTags?.settings()||{})};
     }
     function valid(){
         const used=[...(mode.value==="all"?[]:[count]),...(mode.value==="range"?[start]:[]),...(mode.value==="random"?[seed]:[])];
@@ -115,6 +117,7 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
     function schedule(discover=false,exact=false){
         if(closed)return;
         countButton.hidden=review||isLLM();onInvalid?.();
+        if(discover)wordTags?.invalidate();
         revision++;needDiscovery=needDiscovery||discover;needExact=exact;pending=true;
         clearTimeout(timer);
         if(!locked)timer=setTimeout(refresh,350);
@@ -123,26 +126,28 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
         if(closed||locked||running||!pending)return;
         const inputs=getInputs();
         if(!inputs.sets.length&&!inputs.import_text){
-            available=[];drawRules();status.textContent="Select input sets to discover metadata.";pending=false;needDiscovery=true;return;
+            available=[];drawRules();wordTags?.invalidate();status.textContent="Select input sets to discover metadata.";pending=false;needDiscovery=true;return;
         }
-        if(!valid()){status.textContent="Check selection and filter values.";onError?.(status.textContent);pending=false;return;}
+        if(!valid()){status.textContent="Check selection and filter values.";wordTags?.error(status.textContent);onError?.(status.textContent);pending=false;return;}
         running=true;pending=false;const version=revision;
         const discovery=needDiscovery,exact=needExact;needDiscovery=false;needExact=false;
         status.textContent=exact?"Counting after CPU processing…":"Checking eligible prompts…";
         try{
-            const result=await request(review?"/review/browse":"/process/scope",{...inputs,...settings(),options:getOptions(),processing_mode:isLLM()?"gpu":"cpu",discover:discovery,exact_count:exact});
+            const result=await request(review?"/review/browse":"/process/scope",{...inputs,...settings(),...(wordTags?{word_query:wordTags.query()}:{}),options:getOptions(),processing_mode:isLLM()?"gpu":"cpu",discover:discovery,exact_count:exact});
             if(closed)return;
             if(version!==revision){needDiscovery=needDiscovery||discovery;return;}
             if(result.fields){available=result.fields;drawRules();}
+            wordTags?.update(result.word_search);
             const n=x=>Number(x).toLocaleString();
             status.textContent="Input: "+n(result.input)+" · Matches: "+n(result.matched)+(review?"": " · Selected: "+n(result.selected)+(isLLM()?" · GPU rewrites: "+n(result.eligible_gpu):result.after_cpu===undefined?" · After CPU: not counted":" · After CPU: "+n(result.after_cpu)));
             onResult?.(result);
-        }catch(e){if(!closed&&version===revision){status.textContent=e.message;onInvalid?.();onError?.(e.message);needDiscovery=needDiscovery||discovery;}}
+        }catch(e){if(!closed&&version===revision){status.textContent=e.message;wordTags?.error(e.message);onInvalid?.();onError?.(e.message);needDiscovery=needDiscovery||discovery;}}
         finally{running=false;if(pending&&!closed&&!locked){clearTimeout(timer);timer=setTimeout(refresh,350);}}
     }
     countButton.onclick=()=>schedule(false,true);
     function setLocked(value){
         locked=value;
+        wordTags?.setLocked(value);
         for(const c of [mode,count,start,seed,countButton])c.disabled=value;
         drawRules();
         if(!locked&&pending)schedule(needDiscovery,needExact);
