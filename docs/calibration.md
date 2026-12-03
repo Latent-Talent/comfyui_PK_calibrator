@@ -79,7 +79,7 @@ A larger max_length may capture more of long prompts but increases encoding cost
 
 ## Fitting methods
 
-Standard calibration exports all four closed-form keys regardless of selected return method.
+Calibration fits and exports the selected closed-form key only. All explicitly fits and exports all four; Ridge LoRA exports its Ridge baseline plus the refined key.
 
 | Method | Role |
 | --- | --- |
@@ -87,8 +87,8 @@ Standard calibration exports all four closed-form keys regardless of selected re
 | ridge_norm | Normalized ridge variant |
 | procrustes | Procrustes projection |
 | procrustes_norm | Normalized Procrustes variant |
-| all | Export standard methods; return ridge |
-| ridge_lora | Standard methods plus trained low-rank residual merged into the ridge key |
+| all | Export all standard methods; Ridge is the selected result |
+| ridge_lora | Ridge baseline plus trained low-rank residual merged into the ridge key |
 
 The exact implementation and normalization are defined by upstream PlatoKeys. Ridge LoRA freezes both encoders and fits a low-rank correction to the ridge projection. Its separately saved residual factors are not a conventional diffusion-model LoRA. Use the merged ridge_lora Plato Key with compatible upstream nodes.
 
@@ -128,3 +128,7 @@ Start with a small known dataset. Compare the baseline target encoder and the re
 [Back to Dataset Manager](dataset-manager.md) · [Troubleshooting](troubleshooting.md)
 
 Click Start calibration. The current workflow finishes first; the same worker reservation used by rewriting prevents any other Dataset Manager GPU job from running simultaneously. Progress, recent log lines, metrics and key paths appear in the modal; Cancel calibration is also visible in the sticky toolbar. Closing the modal leaves work running, and reopening restores the current job. Calibration is not resumable after a server restart; incomplete subprocess outputs are not published. Existing node-based workflows must remove the old calibration node. Use the upstream inference nodes to load/use the exported key.
+
+### Performance optimization
+
+Single-method runs use the original FP64 solver and avoid unrequested fits. All methods can reuse the same FP64 solution for normalized and unnormalized variants, preserving the upstream candidate order, scores, scaling, validation and export precision. Compatibility fingerprints and small CPU-reference parity tests gate this optimization; changed upstream functions fall back to their original solvers. Paired weights spill to temporary job-local storage instead of retaining extra large FP64 matrices. A performance JSON file records elapsed time, encoder loading/encoding/unloading, statistics updates, fitting and validation. Nested times overlap. The subprocess and cancellation design remain unchanged. GPU/Ozaki math, alternative alpha-search ordering and persistent caches are not enabled.

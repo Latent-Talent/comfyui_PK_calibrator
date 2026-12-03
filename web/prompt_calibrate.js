@@ -51,7 +51,7 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
     str(manual,"prompts_file","Server prompt file","Local TXT or JSONL path.");
     check(legacy,"append_hf_prompts","Fill remaining budget with Hugging Face prompts","Legacy sampling only; prepared sets are unchanged.");
     const fit=el("fieldset","",panel);el("legend","Fitting",fit);
-    select(fit,"method","Selected key method",["ridge","ridge_norm","procrustes","procrustes_norm","all","ridge_lora"],"Standard fits export all four keys; Ridge LoRA also fits a residual.");
+    select(fit,"method","Selected key method",["ridge","ridge_norm","procrustes","procrustes_norm","all","ridge_lora"],"Fit only the selected method. All exports four methods using shared FP64 solutions when verified. Ridge LoRA fits the Ridge baseline plus residual.");
     const fg=grid(fit);
     num(fg,"batch_size","Encoding batch size",1,32,1,"Larger batches may require more VRAM.");
     num(fg,"max_length","Maximum sequence length",64,4096,1,"Encoding token cap.");

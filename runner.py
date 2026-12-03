@@ -132,13 +132,14 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
     with tempfile.TemporaryDirectory(dir=stage_root, prefix="keys_") as stage, tempfile.TemporaryDirectory(dir=scratch, prefix="plato_") as cache:
         export = Path(stage) / "export"
         export.mkdir()
-        script = root / "scripts/calibrate_comfy.py"
+        script = Path(__file__).with_name("calibration_launch.py")
         cmd = [sys.executable, "-u", str(script), "--comfy", str(Path(folder_paths.__file__).resolve().parent),
                "--source", str(src), "--target", str(tgt), "--preset", preset,
                "--source-clip-type", source_clip_type, "--num-prompts", str(num_prompts),
                "--val-prompts", str(val_prompts), "--batch-size", str(batch_size),
                "--max-length", str(max_length), "--save-dtype", save_dtype,
-               "--seed", str(seed), "--out-dir", str(export), "--prefix", prefix]
+               "--seed", str(seed), "--out-dir", str(export), "--prefix", prefix,
+               "--upstream", str(root), "--selected-method", method]
         if target_clip_type != "auto":
             cmd += ["--target-clip-type", target_clip_type]
         if sl:
@@ -157,22 +158,12 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
                 raise ValueError("Prompt file must exist and be .txt or .jsonl.")
             cmd += ["--prompts-file", str(p)]
         if method == "ridge_lora":
-            cmd[2] = str(Path(__file__).with_name("lora_calibrate.py"))
-            cmd += ["--upstream", str(root), "--rank", str(lora_rank), "--epochs", str(lora_epochs),
+            cmd += ["--rank", str(lora_rank), "--epochs", str(lora_epochs),
                     "--lr", str(lora_lr), "--train-batch", str(lora_batch), "--fit-device", lora_device]
         if prepared:
-            cmd[2] = str(Path(__file__).with_name("prepared_calibrate.py"))
-            if method == "ridge_lora":
-                cmd.append("--ridge-lora")
-            else:
-                cmd += ["--upstream", str(root)]
+            cmd.append("--prepared")
         elif append_hf_prompts and (custom_prompts.strip() or prompts_file.strip()):
-            # Mix in the child process so streaming is logged and cancellable.
-            cmd[2] = str(Path(__file__).with_name("prompt_mix.py"))
-            if method == "ridge_lora":
-                cmd.append("--ridge-lora")
-            else:
-                cmd += ["--upstream", str(root)]
+            cmd.append("--mix-prompts")
         env = dict(os.environ, TMPDIR=cache, TEMP=cache, TMP=cache, PYTHONUNBUFFERED="1")
         mm.throw_exception_if_processing_interrupted()
         mm.unload_all_models()
@@ -182,6 +173,8 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
         if on_event: on_event(progress=0,log_path=str(log_path),message="Loading and encoding calibration prompts.")
         q = queue.Queue()
         last = 0
+        fit_layers = 0
+        fit_total = 4 if method == "all" else 1
         with log_path.open("w", encoding="utf-8", buffering=1) as log:
             log.write(json.dumps(cmd) + "\n")
             print(f"[Plato calibration] Log: {log_path}", flush=True)
@@ -209,11 +202,16 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
                     log.write(line)
                     m = re.search(r"\[(src|tgt)\]\s+(\d+)/(\d+) prompts", line)
                     l = re.search(r"\[lora\] (\d+)/(\d+) epochs", line)
+                    fit = re.search(r"\[fit layer\]\s+\w+\s+\d+/(\d+)", line)
                     progress = last
                     if m:
                         progress = (0 if m[1] == "src" else 35) + int(35 * int(m[2]) / max(1, int(m[3])))
                     elif "Target encoding done" in line:
                         progress = 70
+                    elif fit:
+                        fit_layers += 1
+                        limit = 80 if method == "ridge_lora" else 97
+                        progress = min(limit, 70 + int((limit-70) * fit_layers / max(1, fit_total * int(fit[1]))))
                     elif l:
                         progress = 80 + int(19 * int(l[1]) / max(1, int(l[2])))
                     elif "saved " in line:
@@ -235,7 +233,7 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
                 thread.join(timeout=5)
                 proc.stdout.close()
         mm.throw_exception_if_processing_interrupted()
-        expected = (*METHODS, "ridge_lora") if method == "ridge_lora" else METHODS
+        expected = ("ridge", "ridge_lora") if method == "ridge_lora" else METHODS if method == "all" else (method,)
         for m in expected:
             p = export / f"{prefix}_{m}.safetensors"
             if not p.is_file() or not p.stat().st_size:
