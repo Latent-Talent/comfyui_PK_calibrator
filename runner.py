@@ -17,6 +17,7 @@ from uuid import uuid4
 import folder_paths
 import comfy.model_management as mm
 from comfy.utils import ProgressBar
+from .pk_calibration.registry import ARCHITECTURES, validate_target_loader
 
 METHODS = ("ridge", "ridge_norm", "procrustes", "procrustes_norm")
 QUALITY = {"quick test": (200, 20), "production": (2000, 150), "extended": (10000, 500)}
@@ -83,10 +84,11 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
         num_prompts, val_prompts = QUALITY[quality]
     if not 0 < val_prompts < num_prompts:
         raise ValueError("Validation count must be positive and smaller than prompt count.")
-    if preset not in ("krea2", "moss_image") or method not in (*METHODS, "ridge_lora", "all"):
+    if preset not in ARCHITECTURES or method not in (*METHODS, "ridge_lora", "all"):
         raise ValueError("Unsupported preset or method.")
     if source_clip_type not in clip_types() or target_clip_type not in clip_types(True):
         raise ValueError("Unsupported CLIP type in this ComfyUI installation.")
+    validate_target_loader(preset,target_clip_type,clip_types())
     if custom_prompts.strip() and prompts_file.strip():
         raise ValueError("Provide inline prompts or a prompt file, not both.")
     def parse_layers(raw):

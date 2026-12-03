@@ -33,7 +33,6 @@ import shutil
 import sys
 import tempfile
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -41,9 +40,6 @@ import torch
 
 from .encode import _inner_clip_models, find_krea2_prefix_end  # noqa: E402
 from .format import (  # noqa: E402
-    KREA2_TAP_LAYERS,
-    KREA2_TEMPLATE,
-    MOSS_IMAGE_TEMPLATE,
     PlatoKey,
     PlatoKeyMeta,
     save_key,
@@ -57,43 +53,7 @@ from .math import (  # noqa: E402
 from .prompt_corpus import gather_calibration_prompts  # noqa: E402
 
 
-@dataclass(frozen=True)
-class ComfyPreset:
-    name: str
-    template: str
-    strip_prompt: bool
-    strip_prefix_mode: str
-    target_layers: str | list[int]  # "last", int, or list[int]
-    target_layer_norm: bool
-    flatten_layers: bool
-    suffix_tokens: int  # number of trailing assistant-turn tokens to align 1-to-1
-    clip_type_target: str
-
-
-COMFY_PRESETS: dict[str, ComfyPreset] = {
-    "krea2": ComfyPreset(
-        name="krea2",
-        template=KREA2_TEMPLATE,
-        strip_prompt=False,
-        strip_prefix_mode="krea2_user",
-        target_layers=list(KREA2_TAP_LAYERS),
-        target_layer_norm=False,
-        flatten_layers=True,
-        suffix_tokens=5,  # <|im_end|>, \n, <|im_start|>, assistant, \n
-        clip_type_target="krea2",
-    ),
-    "moss_image": ComfyPreset(
-        name="moss_image",
-        template=MOSS_IMAGE_TEMPLATE,
-        strip_prompt=True,
-        strip_prefix_mode="",
-        target_layers="last",
-        target_layer_norm=True,
-        flatten_layers=False,
-        suffix_tokens=7,  # <|im_end|>, \n, <|im_start|>, assistant, \n, <think>, \n
-        clip_type_target="qwen_image",
-    ),
-}
+from .registry import COMFY_PRESETS
 
 
 def proportional_source_layers(target_layers: list[int], target_num_layers: int, source_num_layers: int) -> list[int]:

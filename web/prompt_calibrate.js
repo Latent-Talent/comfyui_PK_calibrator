@@ -95,7 +95,7 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
         manual.hidden=controls.prompt_set.value!=="(none)";
         counts.hidden=controls.quality.value!=="custom";
         lora.hidden=controls.method.value!=="ridge_lora";
-        corpusInfo.textContent=prepared?meta.count+" prompts · "+meta.validation+" validation · fixed prepared snapshot":meta?meta.count+" prompts · legacy sampling (domain prompts may be included)":"Use upstream corpus or optional inline/file input.";
+        corpusInfo.textContent=prepared?meta.count+" prompts · "+meta.validation+" validation · fixed prepared snapshot":meta?meta.count+" prompts · legacy sampling (domain prompts may be included)":"Use built-in corpus or optional inline/file input.";
         start.disabled=busy||starting||!available||controls.source.value===controls.target.value;
     }
     function presets(preferred){
@@ -127,10 +127,11 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
             const d=await request("/calibrate/options");if(closed)return;
             options(controls.source,d.models,session.source||d.models.find(n=>/qwen.*27b/i.test(n)));
             options(controls.target,d.models,session.target||d.models.find(n=>/qwen.*4b/i.test(n)));
+            options(controls.preset,d.architectures,session.preset);
             options(controls.source_clip_type,d.clip_types,session.source_clip_type);
             options(controls.target_clip_type,d.target_types,session.target_clip_type);
             sets.clear();for(const item of d.sets)sets.set(item.name,item);
-            options(controls.prompt_set,[{value:"(none)",label:"Upstream / custom corpus"},...d.sets.map(x=>({value:x.name,label:x.name+" · "+x.count+(x.kind==="prepared"?" (prepared)":"")}))],session.prompt_set);
+            options(controls.prompt_set,[{value:"(none)",label:"Built-in / custom corpus"},...d.sets.map(x=>({value:x.name,label:x.name+" · "+x.count+(x.kind==="prepared"?" (prepared)":"")}))],session.prompt_set);
             available=d.models.length>1;remember();sync();
         }catch(e){if(!closed){status.textContent=e.message;available=false;sync();}}
     }

@@ -1,5 +1,46 @@
 """Shared, lightweight architecture descriptions for calibration and inference."""
 from dataclasses import dataclass
+from .format import KREA2_TAP_LAYERS, KREA2_TEMPLATE, MOSS_IMAGE_TEMPLATE
+
+@dataclass(frozen=True)
+class ComfyPreset:
+    name: str
+    template: str
+    strip_prompt: bool
+    strip_prefix_mode: str
+    target_layers: str | list[int]  # "last", int, or list[int]
+    target_layer_norm: bool
+    flatten_layers: bool
+    suffix_tokens: int  # number of trailing assistant-turn tokens to align 1-to-1
+    clip_type_target: str
+
+
+COMFY_PRESETS: dict[str, ComfyPreset] = {
+    "krea2": ComfyPreset(
+        name="krea2",
+        template=KREA2_TEMPLATE,
+        strip_prompt=False,
+        strip_prefix_mode="krea2_user",
+        target_layers=list(KREA2_TAP_LAYERS),
+        target_layer_norm=False,
+        flatten_layers=True,
+        suffix_tokens=5,  # <|im_end|>, \n, <|im_start|>, assistant, \n
+        clip_type_target="krea2",
+    ),
+    "moss_image": ComfyPreset(
+        name="moss_image",
+        template=MOSS_IMAGE_TEMPLATE,
+        strip_prompt=True,
+        strip_prefix_mode="",
+        target_layers="last",
+        target_layer_norm=True,
+        flatten_layers=False,
+        suffix_tokens=7,  # <|im_end|>, \n, <|im_start|>, assistant, \n, <think>, \n
+        clip_type_target="qwen_image",
+    ),
+}
+
+
 
 @dataclass(frozen=True)
 class Architecture:
@@ -15,6 +56,23 @@ ARCHITECTURES={
     "moss_image":Architecture("moss_image","MOSS-Image","qwen_image",1,4096,False),
 }
 TARGET_CHOICES=("Auto","Generic",*ARCHITECTURES)
+
+if set(COMFY_PRESETS)!=set(ARCHITECTURES):
+    raise RuntimeError("Calibration and inference architecture registry mismatch.")
+
+def architecture_options(clip_types):
+    return [{"value":name,"label":arch.label} for name,arch in ARCHITECTURES.items()
+            if arch.clip_type in clip_types]
+
+def validate_target_loader(preset,requested,clip_types):
+    if preset not in ARCHITECTURES:
+        raise ValueError("Unsupported calibration architecture.")
+    native=ARCHITECTURES[preset].clip_type
+    loader=native if requested=="auto" else requested
+    if loader not in clip_types:
+        raise ValueError(f"Target CLIP type {loader!r} is unavailable in this ComfyUI installation.")
+    return loader
+
 
 def resolve_target(key,selection="Auto"):
     """Manual selection must agree with a known calibrated architecture."""

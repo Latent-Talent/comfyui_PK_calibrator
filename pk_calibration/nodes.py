@@ -29,7 +29,7 @@ CATEGORY = "conditioning/Plato Key Calibrator"
 NAMESPACE = "pk_calibrator"
 NO_KEYS_LABEL = "(no keys found)"
 
-PlatoKeyType = io.Custom("PLATO_KEY")
+PlatoKeyType = io.Custom("PK_CALIBRATOR_KEY")
 
 
 @lru_cache(maxsize=8)

@@ -14,6 +14,7 @@ from .update_gate import guarded
 from server import PromptServer
 import comfy.model_management as mm
 from . import runner, rewrite_jobs
+from .pk_calibration.registry import ARCHITECTURES, architecture_options, validate_target_loader
 from .prompt_collector import library, NONE
 
 routes=PromptServer.instance.routes
@@ -51,11 +52,12 @@ def config(data):
     models=runner.models()
     if cfg["source"] not in models or cfg["target"] not in models or models[cfg["source"]]==models[cfg["target"]]:
         raise ValueError("Select two different installed text encoder checkpoints.")
-    for key,options in dict(preset=("krea2","moss_image"),method=(*runner.METHODS,"ridge_lora","all"),
+    for key,options in dict(preset=tuple(ARCHITECTURES),method=(*runner.METHODS,"ridge_lora","all"),
                             quality=(*runner.QUALITY,"custom"),save_dtype=("fp16","bf16","fp32"),
                             source_clip_type=runner.clip_types(),target_clip_type=runner.clip_types(True),
                             lora_device=("auto","cuda","cpu")).items():
         if cfg[key] not in options: raise ValueError("Invalid "+key+".")
+    validate_target_loader(cfg["preset"],cfg["target_clip_type"],runner.clip_types())
     selected=cfg.pop("prompt_set")
     rows=None
     if selected!=NONE:
@@ -136,7 +138,7 @@ async def options(request):
                 row["validation"]=info["metadata"].get("validation")
             sets.append(row)
         return dict(models=runner.choices(),clip_types=runner.clip_types(),target_types=runner.clip_types(True),
-                    sets=sets,defaults=DEFAULTS)
+                    sets=sets,defaults=DEFAULTS,architectures=architecture_options(runner.clip_types()))
     try:return web.json_response(await asyncio.to_thread(gather))
     except Exception:
         log.exception("Could not list calibration options")
