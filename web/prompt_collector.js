@@ -6,6 +6,7 @@ import { createReview } from "./prompt_review.js";
 import { createCalibrate } from "./prompt_calibrate.js";
 import { help, tip, fieldTip } from "./setting_help.js";
 import {installModalInteraction} from "./modal_interaction.js";
+import {createUpdater} from "./extension_updater.js";
 
 const root = "/pk_calibrator";
 let dialog = null;
@@ -174,6 +175,14 @@ function openCollector() {
       .pk-prompt-collector .pk-modal-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 3px}
       .pk-prompt-collector .pk-modal-header h2{font-size:16px;line-height:1.25;font-weight:600;margin:0}
       .pk-prompt-collector .pk-modal-header button{font-size:12px;padding:4px 8px;min-height:28px;flex:none}
+      .pk-prompt-collector .pk-modal-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap;flex:0 1 auto}
+      .pk-prompt-collector .pk-update-controls{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap}
+      .pk-prompt-collector .pk-update-status{font-size:11px;color:var(--pk-muted);overflow-wrap:anywhere;max-width:200px;line-height:1.25;cursor:help}
+      .pk-prompt-collector .pk-update-status[data-state=available]{color:#77bd8a;font-weight:600}
+      .pk-prompt-collector[data-theme=light] .pk-update-status[data-state=available]{color:#247c3b}
+      .pk-prompt-collector .pk-update-status[data-state=restart_required]{color:var(--pk-error);font-weight:600}
+      .pk-prompt-collector button.pk-update-install{background:var(--pk-primary);border-color:var(--pk-primary);color:var(--pk-primary-text)}
+      @container (max-width:460px){.pk-prompt-collector .pk-modal-header{flex-wrap:wrap}.pk-prompt-collector .pk-modal-actions{flex:1 1 auto}}
       .pk-prompt-collector .pk-navigation{flex:0 0 auto;background:var(--pk-bg);padding:4px clamp(10px,2vw,16px) 5px;margin:0;border-bottom:1px solid var(--pk-border)}
       .pk-prompt-collector .pk-tab-content{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;padding:8px clamp(10px,2vw,16px) 12px}
       .pk-prompt-collector .pk-tabs{display:flex;gap:3px;border-bottom:1px solid var(--pk-border);margin:0;padding:0}
@@ -234,7 +243,9 @@ function openCollector() {
     const navigation=el("div","",d);navigation.className="pk-navigation";
     const header = el("header", "", navigation); header.className = "pk-modal-header";
     el("h2", "Plato Keys — Dataset Manager", header);
-    const close = el("button", "Close", header); close.className="pk-secondary";close.onclick = () => d.close();
+    const headerActions=el("div","",header);headerActions.className="pk-modal-actions";
+    const updater=createUpdater(headerActions,{el,request});
+    const close = el("button", "Close", headerActions); close.className="pk-secondary";close.onclick = () => d.close();
     const tabs = el("div", "", navigation); tabs.className = "pk-tabs";
     tabs.setAttribute("role","tablist"); tabs.setAttribute("aria-label","Dataset Manager");
     const buttons={}, panels={}, tabNames=["collect","process","review","prepare","calibrate"];
@@ -602,6 +613,7 @@ function openCollector() {
     d.addEventListener("close", () => {
         closed = true;
         clearInterval(timer);
+        updater.close();
         processor.close();
         preparer.close();
         reviewer.close();
@@ -615,6 +627,7 @@ function openCollector() {
     d.show();
     interaction.focus();
     const timer = setInterval(poll, 1000);
+    updater.start();
     loadSets(); loadCredential(); poll();
 }
 

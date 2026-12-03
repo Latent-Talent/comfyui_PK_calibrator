@@ -82,3 +82,7 @@ Process now has independent CPU and GPU modes: GPU rewrite receives the filtered
 The modal uses native HTML controls and scoped CSS in a shadow root, following ComfyUI theme colors without any external UI framework. Calibration and rewrite share one exclusive worker reservation. No synthetic workflow is submitted.
 
 Calibration fits only the selected method (Ridge LoRA also exports its Ridge baseline); All exports all four standard keys. When the installed upstream solver matches the verified implementation, All shares FP64 decompositions and Ridge candidate scoring across paired variants after a runtime numerical parity test. Otherwise it uses original upstream solvers. Each run saves a performance JSON beside the key files. No GPU math precision changes or persistent activation caches are introduced.
+
+### Updating
+
+Open Dataset Manager to check for updates. When an update is available, click Update and confirm; then restart ComfyUI manually and refresh the browser. The updater only supports clean, fast-forward official `main` Git checkouts and refuses to overwrite local changes. Manual `git pull --ff-only` remains supported.
