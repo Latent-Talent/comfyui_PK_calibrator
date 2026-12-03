@@ -2,7 +2,7 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { createProcessPanel } from "./prompt_processor.js?v=anima1";
 import { createPreparePanel } from "./prompt_prepare.js?v=anima1";
-import { createReview } from "./prompt_review.js";
+import { createReview } from "./prompt_review.js?v=2";
 import { createCalibrate } from "./prompt_calibrate.js";
 import { help, tip, fieldTip } from "./setting_help.js";
 import {installModalInteraction} from "./modal_interaction.js";
@@ -235,7 +235,9 @@ function openCollector() {
       .pk-prompt-collector .pk-review-lightbox{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:max-content;max-width:min(960px,calc(100vw - 28px));max-height:calc(100vh - 28px);max-height:calc(100dvh - 28px);padding:0;overflow:auto;overscroll-behavior:contain;pointer-events:auto;background:var(--pk-bg);color:var(--pk-text);border:1px solid var(--pk-border);border-radius:10px;color-scheme:inherit}
       .pk-prompt-collector .pk-review-lightbox::backdrop{background:rgba(0,0,0,.78)}
       .pk-prompt-collector .pk-review-lightbox-body{box-sizing:border-box;max-width:min(900px,calc(100vw - 30px));min-width:min(320px,calc(100vw - 30px));padding:10px;display:grid;gap:8px}
-      .pk-prompt-collector .pk-review-lightbox-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+      .pk-prompt-collector .pk-review-lightbox-head{position:sticky;top:0;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;background:var(--pk-bg);padding:4px 0}
+      .pk-prompt-collector .pk-review-lightbox-head button:first-child{justify-self:start}
+      .pk-prompt-collector .pk-review-lightbox-head button:last-child{justify-self:end}
       .pk-prompt-collector .pk-review-lightbox-head button{font-size:12px;min-height:28px;padding:4px 8px}
       .pk-prompt-collector .pk-review-lightbox-status{color:var(--pk-muted);font-size:12px;margin:0}
       .pk-prompt-collector .pk-review-lightbox-media{display:grid;justify-items:center;gap:6px;min-width:0}
