@@ -112,3 +112,17 @@ class ReviewTests(unittest.TestCase):
         self.assertIsNone(data["rows"][0]["civitai_image_id"])
         self.assertEqual(data["rows"][1]["civitai_image_id"],23)
         self.assertEqual(review.civitai_preview.reference(self.lib,"Malformed",23),(23,"civitai.com",1))
+
+
+    def test_word_tags_review_with_query_and_metadata(self):
+        r=self.browse(query="portrait",word_query="re",word_tags=[{"word":"red","polarity":"exclude"}])
+        self.assertEqual(r["word_search"]["base"],24)
+        self.assertEqual(r["word_search"]["counts"],{"red":23})
+        self.assertEqual(r["matched"],1)
+        self.assertEqual(r["rows"][0]["prompt"],"portrait blue")
+        r=self.browse(word_query="por",word_tags=[{"word":"red","polarity":"include"}],
+                      filters=[{"field":"rating_bits","operator":"equals","value":"2"}],page=99)
+        self.assertEqual(r["word_search"]["suggestions"],[{"word":"portrait","count":23}])
+        self.assertEqual(r["word_search"]["matched"],23)
+        self.assertEqual(r["page"],3)
+        self.assertEqual(len(r["rows"]),3)

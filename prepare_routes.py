@@ -3,7 +3,7 @@ import asyncio
 from aiohttp import web
 from server import PromptServer
 from .prompt_collector import library
-from .processing.prepare import prepare, PRESETS
+from .processing.prepare import prepare, PRESETS, inspect_words
 
 routes=PromptServer.instance.routes
 lock=asyncio.Lock()
@@ -40,3 +40,16 @@ async def preview(request):
 @routes.post("/pk_calibrator/prepare/save")
 async def save(request):
     return await handle(request,True)
+
+
+# Vocabulary scans do not hold the preparation/save lock or load models.
+word_lock=asyncio.Lock()
+
+@routes.post("/pk_calibrator/prepare/words")
+async def words(request):
+    async with word_lock:
+        try:
+            data=await request.json()
+            return web.json_response(await asyncio.to_thread(inspect_words,library(),data))
+        except (ValueError,TypeError,OSError) as exc:
+            return web.json_response({"error":str(exc)},status=400)

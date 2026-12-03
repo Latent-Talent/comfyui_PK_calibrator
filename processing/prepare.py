@@ -3,6 +3,7 @@ from collections import Counter, defaultdict, deque
 import hashlib
 import random
 from .pipeline import normalized, words, length_bin, popularity, summary
+from .word_tags import WordTags, word_tag_configuration
 
 PRESETS = {
     "Balanced lengths": {"balance": True, "popular": False},
@@ -48,6 +49,7 @@ def config(data):
         out[key]=value
     if out["max_words"] and out["max_words"] < out["min_words"]:
         raise ValueError("Maximum words must be at least minimum words.")
+    out["word_tags"]=word_tag_configuration(data)
     return out
 
 
@@ -88,20 +90,69 @@ def order_rows(rows, cfg, name):
     return order
 
 
+def source_rows(library,cfg):
+    """Use identical source bounds for vocabulary inspection and preparation."""
+    size=0
+    for name in sorted(cfg["weights"]):
+        rows=library.rows(name)
+        size+=len(rows)
+        if size>MAX_CANDIDATES:
+            raise ValueError("Select at most 200,000 candidate memberships per preparation.")
+        yield name,rows
+
+
+class EligiblePool:
+    """Shared pre-sampling restrictions and pool coverage."""
+    def __init__(self,cfg,query=None):
+        self.cfg=cfg
+        self.tags=WordTags(cfg,query)
+        self.before=set()
+        self.after=set()
+
+    def accept(self,row):
+        if not eligible(row,self.cfg):
+            return False
+        key=normalized(row["prompt"])
+        self.before.add(key)
+        if not self.tags.accept(row["prompt"]):
+            return False
+        self.after.add(key)
+        return True
+
+    def coverage(self):
+        before=len(self.before)
+        after=len(self.after)
+        return {"before_memberships":self.tags.base,"after_memberships":self.tags.matched,
+                "before_unique":before,"after_unique":after,
+                "retained_pct":round(100*after/before,2) if before else 0.0}
+
+
+def inspect_words(library,data):
+    """Read-only scan; no sampling, summaries, writes or model loads."""
+    if not isinstance(data,dict):
+        raise ValueError("Invalid preparation settings.")
+    # Autocomplete does not depend on requested quota or validation split.
+    cfg=config(dict(data,total=20,validation=1))
+    pool=EligiblePool(cfg,data.get("word_query",""))
+    for _,rows in source_rows(library,cfg):
+        for row in rows:
+            pool.accept(row)
+    return {"word_search":pool.tags.search_result(),"word_filter":pool.coverage()}
+
+
 def prepare(library,data):
     cfg=config(data)
+    pool=EligiblePool(cfg)
     desired=quotas(cfg["total"],cfg["weights"])
     pools={}
     all_unique={}
     eligible_counts={}
     size=0
-    for name in sorted(cfg["weights"]):
-        rows=library.rows(name)
+    for name,rows in source_rows(library,cfg):
         size+=len(rows)
-        if size>MAX_CANDIDATES: raise ValueError("Select at most 200,000 candidate memberships per preparation.")
         candidates=[]
         for row in rows:
-            if eligible(row,cfg):
+            if pool.accept(row):
                 candidates.append(row)
                 all_unique.setdefault(normalized(row["prompt"]),row)
         ordered=order_rows(candidates,cfg,name)
@@ -145,7 +196,7 @@ def prepare(library,data):
     before=summary(list(all_unique.values()))
     after=summary(result)
     report=dict(config=cfg, engine="lexical-prepare-v1", candidate_memberships=size,
-                eligible_unique=len(all_unique), requested=desired, selected=actual,
+                eligible_unique=len(all_unique), word_filter=pool.coverage(), requested=desired, selected=actual,
                 eligible_by_set=eligible_counts, count=count, train=len(train),
                 validation=len(validation), before=before, after=after,
                 vocabulary_retention=round(100*after["vocabulary"]/max(1,before["vocabulary"]),2),

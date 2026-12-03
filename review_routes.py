@@ -7,6 +7,7 @@ from server import PromptServer
 from .prompt_collector import library
 from . import civitai_preview
 from .processing.scope import discover,configuration,rating_label,fields,matches,MISSING
+from .processing.word_tags import WordTags
 
 routes=PromptServer.instance.routes
 lock=asyncio.Lock()
@@ -25,6 +26,7 @@ def browse(data,lib=None):
     order=data.get("order","stored")
     if order not in ("stored","popular","shortest","longest"):raise ValueError("Invalid sort.")
     _,rules=configuration({"filters":data.get("filters",[])})
+    tags=WordTags(data,data.get("word_query",""))
     lib=library() if lib is None else lib
     total=matched=0
     window=[];tail=deque(maxlen=size)
@@ -37,6 +39,7 @@ def browse(data,lib=None):
             if rules:
                 values=fields(row)
                 if not all(matches(values.get(rule["field"],MISSING),rule["operator"],rule["value"]) for rule in rules):continue
+            if not tags.accept(row["prompt"]):continue
             if offset<=matched<offset+size:window.append(row)
             tail.append(row)
             matched+=1
@@ -53,7 +56,8 @@ def browse(data,lib=None):
             metadata["content_rating" if key=="rating_bits" else "original_content_rating"]=rating_label(value) if type(value) is int and 1<=value<=31 else "Unrated"
         result.append(dict(prompt=row["prompt"],metadata=metadata,
                            civitai_image_id=civitai_preview.image_id(row.get("image_id")) if civitai_preview.is_reference(row) else None))
-    response=dict(input=total,matched=matched,selected=matched,page=page,pages=pages,rows=result)
+    response=dict(input=total,matched=matched,selected=matched,page=page,pages=pages,rows=result,
+                  word_tags=tags.tags,word_search=tags.search_result())
     if available is not None:response["fields"]=available
     return response
 

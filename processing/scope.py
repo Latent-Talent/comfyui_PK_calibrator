@@ -2,9 +2,9 @@
 from collections import Counter
 import math
 import random
-import heapq
 from .pipeline import words, LIMIT, process
 from .datasets import load
+from .word_tags import WordTags, word_tag_configuration
 
 MISSING = object()
 TOP = ("source","input_set","dataset_kind","base_model","rating_bits","hf_repo","hf_split",
@@ -125,63 +125,16 @@ def matches(value,op,wanted):
     found=wanted.casefold() in label.casefold()
     return found if op=="contains" else not found
 
-MAX_TAGS = 50
-MAX_TAG_LENGTH = 128
-MAX_TAG_SUGGESTIONS = 30
-
-
-def word_tag_configuration(data):
-    raw=data.get("word_tags",[])
-    if not isinstance(raw,list) or len(raw)>MAX_TAGS:
-        raise ValueError("Use at most 50 word tags.")
-    tags=[]
-    seen=set()
-    for tag in raw:
-        if not isinstance(tag,dict):
-            raise ValueError("Invalid word tag.")
-        word=tag.get("word")
-        polarity=tag.get("polarity")
-        if not isinstance(word,str) or not 1<=len(word)<=MAX_TAG_LENGTH:
-            raise ValueError("Word tags must contain one word of at most 128 characters.")
-        word=word.strip().casefold()
-        if len(word)>MAX_TAG_LENGTH or not word or words(word)!=[word] or polarity not in ("include","exclude"):
-            raise ValueError("Word tags must contain one complete word and a valid include/exclude setting.")
-        if word in seen:
-            raise ValueError("A word may appear only once in the tag selection.")
-        seen.add(word)
-        tags.append(dict(word=word,polarity=polarity))
-    return tags
-
-
 def select_scope(rows,data,*,tag_query=None):
     cfg,rules=configuration(data)
-    tags=word_tag_configuration(data)
-    required={tag["word"] for tag in tags if tag["polarity"]=="include"}
-    excluded={tag["word"] for tag in tags if tag["polarity"]=="exclude"}
-    chosen=required|excluded
-    if tag_query is not None:
-        if not isinstance(tag_query,str) or len(tag_query)>MAX_TAG_LENGTH:
-            raise ValueError("Invalid word search.")
-        tag_query=tag_query.strip().casefold()
-    frequency=Counter()
-    tag_base=0
+    tags=WordTags(data,tag_query)
     matching=[]
     for row in rows:
         if rules:
             values=fields(row)
             if not all(matches(values.get(r["field"],MISSING),r["operator"],r["value"]) for r in rules): continue
-        tag_base+=1
-        if tags or tag_query:
-            tokens=set(words(row["prompt"]))
-            if tag_query is not None:
-                if tag_query:
-                    frequency.update(word for word in tokens if word in chosen or
-                                     (len(word)<=MAX_TAG_LENGTH and tag_query in word))
-                else:
-                    frequency.update(tokens & chosen)
-            if not required.issubset(tokens) or not excluded.isdisjoint(tokens):
-                continue
-        matching.append(row)
+        if tags.accept(row["prompt"]):
+            matching.append(row)
     if cfg["mode"]=="random":
         indices=sorted(random.Random(cfg["seed"]).sample(range(len(matching)),min(cfg["count"],len(matching))))
         selected=[matching[i] for i in indices]
@@ -189,14 +142,10 @@ def select_scope(rows,data,*,tag_query=None):
         i=cfg["start"]-1
         selected=matching[i:i+cfg["count"]]
     else: selected=matching
-    report=dict(input=len(rows),matched=len(matching),selected=len(selected),scope=cfg,filters=rules,word_tags=tags,
+    report=dict(input=len(rows),matched=len(matching),selected=len(selected),scope=cfg,filters=rules,word_tags=tags.tags,
                 order="dataset name then membership ordinal; imported rows last")
     if tag_query is not None:
-        candidates=(word for word in frequency if tag_query and tag_query in word and word not in chosen)
-        best=heapq.nsmallest(MAX_TAG_SUGGESTIONS,candidates,key=lambda word:(not word.startswith(tag_query),-frequency[word],word))
-        report["word_search"]={"query":tag_query,"base":tag_base,
-                               "suggestions":[{"word":word,"count":frequency[word]} for word in best],
-                               "counts":{word:frequency[word] for word in sorted(chosen)}}
+        report["word_search"]=tags.search_result()
     return selected,report
 
 def scoped_process(data,rows=None):
