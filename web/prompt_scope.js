@@ -2,9 +2,13 @@ import {fieldTip,tip} from "./setting_help.js";
 const session={mode:"all",count:"100",start:"1",seed:"42",filters:[]};
 const operators=["equals","not equals","contains","not contains","exists","missing",">=","<=",">","<"];
 const labels={source:"Source",input_set:"Input set",dataset_kind:"Dataset kind",base_model:"Base model",
-    rating_bits:"Content rating (bits)",hf_repo:"Hugging Face repository",hf_split:"Hugging Face split",
+    rating_bits:"Content rating",hf_repo:"Hugging Face repository",hf_split:"Hugging Face split",
     rewrite_changed:"Changed by LLM",rewrite_original_source:"Original source",
-    rewrite_original_rating_bits:"Original rating (bits)",word_count:"Word count",character_count:"Character count"};
+    rewrite_original_rating_bits:"Original content rating",word_count:"Word count",character_count:"Character count"};
+const ratingFields=new Set(["rating_bits","rewrite_original_rating_bits"]);
+const ratingOperators=["equals","not equals","exists","missing"];
+const ratingNames=[[1,"PG"],[2,"PG-13"],[4,"R"],[8,"X"],[16,"XXX"]];
+function ratingName(value){return ratingNames.filter(([bit])=>Number(value)&bit).map(([,name])=>name).join(" / ");}
 function title(key){return labels[key]||key.replace("hf_metadata.","HF · ").replace("stats.","Popularity · ");}
 export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM}){
     const box=el("fieldset","",parent);box.style.cssText="margin:16px 0;padding:12px;border:1px solid var(--border-color,#666);border-radius:6px";
@@ -36,7 +40,7 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM}
     function valid(){
         const used=[...(mode.value==="all"?[]:[count]),...(mode.value==="range"?[start]:[]),...(mode.value==="random"?[seed]:[])];
         return used.every(i=>i.value!==""&&i.checkValidity()) && session.filters.every(r=>r.field&&
-            (["exists","missing"].includes(r.operator)||!["<",">","<=",">="].includes(r.operator)||r.value.trim()!==""&&Number.isFinite(Number(r.value))));
+            (["exists","missing"].includes(r.operator)|| (ratingFields.has(r.field)?ratingOperators.includes(r.operator)&&/^\d+$/.test(r.value)&&Number(r.value)>=1&&Number(r.value)<=31:!["<",">","<=",">="].includes(r.operator)||r.value.trim()!==""&&Number.isFinite(Number(r.value)))));
     }
     function showMode(){
         session.mode=mode.value;session.count=count.value;session.start=start.value;session.seed=seed.value;
@@ -58,24 +62,40 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM}
             if(!choices.some(c=>c.value===rule.field))choices.unshift({value:rule.field,label:title(rule.field)+" (unavailable)"});
             selectOptions(key,choices,rule.field);
             const op=el("select","",row);op.setAttribute("aria-label","Filter operator");
-            selectOptions(op,operators.map(v=>({value:v,label:v})),rule.operator);
-            const value=el("input","",row);value.value=rule.value;value.setAttribute("aria-label","Filter value");
+            const rating=ratingFields.has(rule.field);
             const info=available.find(f=>f.field===rule.field);
-            if(info?.values.length){
-                const dl=el("datalist","",row);dl.id="pk-filter-values-"+rules.children.length;
-                for(const item of info.values){const o=el("option","",dl);o.value=item.value;o.label=item.count+" prompts";}
-                value.setAttribute("list",dl.id);
+            if(rating&&!ratingOperators.includes(rule.operator))rule.operator="equals";
+            selectOptions(op,(rating?ratingOperators:operators).map(v=>({value:v,label:rating?({equals:"is", "not equals":"is not",exists:"is rated",missing:"is unrated"})[v]:v})),rule.operator);
+            const value=el(rating?"select":"input","",row);value.setAttribute("aria-label","Filter value");
+            if(rating){
+                const observed=new Map((info?.values||[]).map(item=>[item.value,item]));
+                const masks=new Set([...ratingNames.map(([bit])=>String(bit)),...observed.keys()]);
+                if(/^\d+$/.test(rule.value)&&Number(rule.value)>=1&&Number(rule.value)<=31)masks.add(rule.value);
+                const choices=[{value:"",label:"Choose rating"},...[...masks].sort((a,b)=>Number(a)-Number(b)).map(mask=>{
+                    const item=observed.get(mask);
+                    const name=item?.label||ratingName(mask);
+                    return {value:mask,label:name+(info?" ("+(item?.count||0).toLocaleString()+")":"")};
+                })];
+                selectOptions(value,choices,rule.value);
+            }else{
+                value.value=rule.value;
+                if(info?.values.length){
+                    const dl=el("datalist","",row);dl.id="pk-filter-values-"+rules.children.length;
+                    for(const item of info.values){const o=el("option","",dl);o.value=item.value;o.label=item.count+" prompts";}
+                    value.setAttribute("list",dl.id);
+                }
+                if(info?.type==="number"&&info.min!==null)value.placeholder=info.min+" – "+info.max;
             }
-            if(info?.type==="number"&&info.min!==null)value.placeholder=info.min+" – "+info.max;
             value.hidden=["exists","missing"].includes(rule.operator);
             const remove=el("button","×",row);remove.type="button";remove.setAttribute("aria-label","Remove filter");
             tip(key,info?info.present+" prompts have this field; "+info.missing+" are missing.":"This field is not present in the current inputs; the filter remains active.");
-            tip(op,"Case-insensitive text comparison, numeric comparison, or field presence. Missing values never match comparisons.");
-            tip(value,"Enter a value or choose a suggestion when available. Ratings use Civitai bits: PG 1, PG-13 2, R 4, X 8, XXX 16; missing selects unrated records.");
+            tip(op,rating?"Match the exact stored rating, exclude it from rated records, or select rated/unrated records. Combined ratings are distinct values.":"Case-insensitive text comparison, numeric comparison, or field presence. Missing values never match comparisons.");
+            tip(value,rating?"Select a named rating. Counts refer to the selected input sets. Combined labels preserve the original recorded classification.":"Enter a value or choose a suggestion when available.");
             tip(remove,"Remove this metadata rule.");
             key.onchange=()=>{rule.field=key.value;rule.value="";rule.operator="equals";drawRules();schedule();};
             op.onchange=()=>{rule.operator=op.value;value.hidden=["exists","missing"].includes(rule.operator);schedule();};
             value.oninput=()=>{rule.value=value.value;schedule();};
+            if(rating)value.onchange=()=>{rule.value=value.value;schedule();};
             remove.onclick=()=>{session.filters=session.filters.filter(r=>r!==rule);drawRules();schedule();};
         }
         if(!session.filters.length)el("p","No metadata filters. All input records are eligible.",rules);

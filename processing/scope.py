@@ -12,12 +12,22 @@ GROUPS = ("stats","hf_metadata","rewrite_original_stats")
 OPERATORS = ("equals","not equals","contains","not contains","exists","missing",">=", "<=", ">", "<")
 MAX_FIELDS = 100
 MAX_VALUES = 100
+RATING_FIELDS = {"rating_bits", "rewrite_original_rating_bits"}
+RATING_NAMES = ((1,"PG"),(2,"PG-13"),(4,"R"),(8,"X"),(16,"XXX"))
+
+def rating_label(value):
+    mask=int(value)
+    return " / ".join(name for bit,name in RATING_NAMES if mask & bit)
 
 def scalar(value):
     return type(value) in (str,bool,int,float) and (not isinstance(value,float) or math.isfinite(value))
 
 def fields(row):
     result = {key:row[key] for key in TOP if key in row and scalar(row[key])}
+    for key in RATING_FIELDS:
+        value=result.get(key)
+        if type(value) is not int or not 1<=value<=31:
+            result.pop(key,None)
     result["word_count"] = len(words(row["prompt"]))
     result["character_count"] = len(row["prompt"])
     for group in GROUPS:
@@ -61,7 +71,8 @@ def discover(rows):
         result.append(dict(field=key,present=entry["present"],missing=len(rows)-entry["present"],
                            type=next(iter(entry["types"])) if len(entry["types"])==1 else "mixed",
                            min=entry["min"],max=entry["max"],truncated=entry["truncated"],
-                           values=[{"value":v,"count":n} for v,n in sorted(entry["values"].items())]))
+                           values=[dict(value=v,count=n,**({"label":rating_label(v)} if key in RATING_FIELDS else {}))
+                                   for v,n in sorted(entry["values"].items(),key=lambda item:int(item[0]) if key in RATING_FIELDS else item[0])]))
     return sorted(result,key=lambda x:(x["field"] not in TOP, x["field"]))
 
 def integer(raw,key,default,lo,hi):

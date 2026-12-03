@@ -41,3 +41,15 @@ class ScopeTests(unittest.TestCase):
         for field,value in [("stats.likeCount","NaN"),("invalid.field","3")]:
             with self.assertRaises(ValueError):
                 scope.select_scope(self.rows,{"filters":[{"field":field,"operator":">=","value":value}]})
+
+    def test_named_rating_discovery(self):
+        rows=[{"prompt":"one","rating_bits":1},{"prompt":"two","rating_bits":24},
+              {"prompt":"three","rating_bits":0},{"prompt":"four"}]
+        rating=next(f for f in scope.discover(rows) if f["field"]=="rating_bits")
+        self.assertEqual(rating["values"],[{"value":"1","count":1,"label":"PG"},
+                                           {"value":"24","count":1,"label":"X / XXX"}])
+        self.assertEqual(rating["missing"],2)
+        matched,_=scope.select_scope(rows,{"filters":[{"field":"rating_bits","operator":"equals","value":"24"}]})
+        self.assertEqual([r["prompt"] for r in matched],["two"])
+        missing,_=scope.select_scope(rows,{"filters":[{"field":"rating_bits","operator":"missing"}]})
+        self.assertEqual(len(missing),2)
