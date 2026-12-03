@@ -109,7 +109,7 @@ def work(job):
                 cfg["prompts_file"]=str(path)
             def publishing():
                 with guard:
-                    if job["cancel"].is_set():mm.throw_exception_if_processing_interrupted()
+                    if job["cancel"].is_set():raise RuntimeError("Calibration cancelled before publishing.")
                     mm.throw_exception_if_processing_interrupted()
                     update(job,status="publishing",message="Publishing completed key files.")
             paths,log_path,report=runner.run(**cfg,on_event=lambda **kw:update(job,**kw),on_publish=publishing)

@@ -49,8 +49,8 @@ function field(parent, label, tag, value, options) {
 
 function openCollector() {
     if (dialog?.open) return;
-    const host=el("div","",document.body);
-    const shadow=host.attachShadow({mode:"open"});
+    const modalHost=el("div","",document.body);
+    const shadow=modalHost.attachShadow({mode:"open"});
     const css=el("link","",shadow);css.rel="stylesheet";css.href=new URL("./vendor/pico.conditional.min.css",import.meta.url).href;
     const d = dialog = el("dialog", "", shadow);
     d.className = "pk-prompt-collector pico";
@@ -63,6 +63,7 @@ function openCollector() {
       .pk-prompt-collector fieldset{min-inline-size:0;margin-inline:0;width:100%}
       .pk-prompt-collector .pk-head,.pk-prompt-collector .pk-actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
       .pk-prompt-collector .pk-head h2,.pk-prompt-collector .pk-head h3{flex:1 1 160px}
+      .pk-prompt-collector .pk-head>span{flex:1 1 180px;overflow-wrap:anywhere}
       .pk-prompt-collector .pk-actions button{flex:1 1 150px;white-space:normal;overflow-wrap:anywhere}
       .pk-prompt-collector label>span{overflow-wrap:anywhere}
       .pk-prompt-collector input:not([type=checkbox]):not([type=radio]),.pk-prompt-collector select,.pk-prompt-collector textarea{width:100%;min-inline-size:0;max-inline-size:100%}
@@ -81,7 +82,13 @@ function openCollector() {
       .pk-prompt-collector :is(input,select,textarea,button){font-size:14px;min-width:0;margin-bottom:0}
       .pk-prompt-collector button{width:auto;line-height:1.3}
       .pk-prompt-collector :is(input,select,textarea):not([type=checkbox]):not([type=radio]){background-color:var(--comfy-input-bg,var(--pico-form-element-background-color));color:inherit}
-      .pk-prompt-collector fieldset{padding:12px;border:1px solid var(--pico-muted-border-color);border-radius:8px}
+      .pk-prompt-collector fieldset{padding:14px;margin-block:0 14px;border:1px solid var(--pico-muted-border-color);border-radius:8px}
+      .pk-prompt-collector :is(label,.pk-grid,.pk-actions,details){margin-block-end:10px}
+      .pk-prompt-collector .pk-grid label,.pk-prompt-collector .pk-scroll-list label{margin-block-end:0}
+      .pk-prompt-collector label>span{font-weight:500}
+      .pk-prompt-collector :is(pre,article){max-inline-size:100%;overflow-wrap:anywhere}
+      .pk-prompt-collector pre{background:var(--pico-code-background-color);padding:10px;border-radius:6px;font-size:12px}
+      .pk-prompt-collector input[type=checkbox]{margin:0;vertical-align:middle}
       .pk-prompt-collector legend{font-weight:600;padding-inline:5px}
       .pk-prompt-collector :is(h2,h3){color:inherit}
       .pk-prompt-collector section{margin-bottom:0}
@@ -95,7 +102,7 @@ function openCollector() {
       .pk-prompt-collector .pk-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border-color,#666);margin:12px 0 6px;padding-top:5px}
       .pk-prompt-collector .pk-rewrite-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:8px;border:1px solid var(--border-color,#666);border-radius:6px}
       .pk-prompt-collector .pk-rewrite-toolbar progress{display:block;height:8px;margin-top:5px}
-      .pk-prompt-collector button.pk-rewrite-stop{border-color:var(--error-text,#d77);color:var(--error-text,#f08080);font-weight:600;white-space:normal}
+      .pk-prompt-collector button.pk-rewrite-stop{background:transparent;border-color:var(--error-text,#d77);color:var(--error-text,#d77);font-weight:600;white-space:normal}
       @container (max-width:360px){.pk-prompt-collector .pk-rewrite-toolbar{grid-template-columns:minmax(0,1fr)}}
 
       .pk-prompt-collector .pk-tabs button{border:1px solid transparent;border-radius:6px 6px 0 0;background:transparent;flex:1 1 0;padding:10px 4px;white-space:normal;overflow-wrap:anywhere;margin-bottom:-1px;opacity:.72}
@@ -472,7 +479,7 @@ function openCollector() {
         calibrator.close();
         remember();
         key.value = "";
-        host.remove();
+        modalHost.remove();
         if (dialog === d) dialog = null;
     }, {once:true});
     d.showModal();

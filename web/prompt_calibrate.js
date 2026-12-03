@@ -9,7 +9,7 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
     el("h3","Calibrate Plato Keys",panel);
     el("p","Fit a replacement text encoder to the original encoder's conditioning space. No workflow is needed.",panel);
     const controls={},sets=new Map();
-    let closed=false,busy=false,starting=false,polling=false,cancelling=false,epoch=0,available=false,current={status:"idle"};
+    let closed=false,busy=false,starting=false,polling=false,cancelling=false,epoch=0,available=false,current={status:"idle"},outputSignature="";
     function select(parent,k,label,options,help){
         const input=controls[k]=field(parent,label,"select",String(session[k]),options);fieldTip(input,help);return input;
     }
@@ -96,7 +96,7 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
         counts.hidden=controls.quality.value!=="custom";
         lora.hidden=controls.method.value!=="ridge_lora";
         corpusInfo.textContent=prepared?meta.count+" prompts · "+meta.validation+" validation · fixed prepared snapshot":meta?meta.count+" prompts · legacy sampling (domain prompts may be included)":"Use upstream corpus or optional inline/file input.";
-        start.disabled=busy||starting||!available;
+        start.disabled=busy||starting||!available||controls.source.value===controls.target.value;
     }
     function presets(preferred){
         options(presetSelect,[...Object.keys(builtins).map(k=>({value:"Built-in:"+k,label:k})),
@@ -147,7 +147,9 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
         tp.value=progress.value=s.progress||0;
         const tail=(s.lines||[]).join("\n");
         if(lines.textContent!==tail){const atEnd=lines.scrollHeight-lines.scrollTop-lines.clientHeight<30;lines.textContent=tail;if(atEnd)lines.scrollTop=lines.scrollHeight;}
-        output.replaceChildren();
+        const signature=JSON.stringify([s.id,s.log_path,s.key_path,s.key_files,s.report]);
+        if(signature===outputSignature)return;
+        outputSignature=signature;output.replaceChildren();
         if(s.log_path)el("p","Log: "+s.log_path,output);
         if(s.key_path){
             el("h3","Exported keys",output);
@@ -165,6 +167,7 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
     start.onclick=async()=>{
         if(busy||starting)return;remember();
         const payload={...session};
+        if(payload.source===payload.target){status.textContent="Choose different source and target encoders.";return;}
         for(const [k,input] of Object.entries(controls))if(input.type==="number"){
             if(!input.value||!input.checkValidity()){status.textContent="Check "+k+".";return;}payload[k]=Number(input.value);
         }
@@ -172,7 +175,7 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
         starting=true;epoch++;start.disabled=true;status.textContent="Requesting worker reservation…";
         try{const s=await request("/calibrate/start",payload);if(!closed)render(s);}
         catch(e){if(!closed)status.textContent=e.message;}
-        finally{starting=false;if(!closed){sync();poll();}}
+        finally{starting=false;if(!closed){for(const input of [...Object.values(controls),presetSelect,name,apply,savePreset,remove,refresh])input.disabled=busy;sync();poll();}}
     };
     async function cancel(){if(!busy||cancelling)return;cancelling=true;epoch++;render(current);
         try{const s=await request("/calibrate/cancel",{id:current.id});cancelling=false;if(!closed)render(s);}

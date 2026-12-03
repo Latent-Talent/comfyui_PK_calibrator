@@ -66,6 +66,7 @@ export function createProcessPanel(panel, {el, field, request, onLibraryChanged,
         cpuPanel.hidden=enabled;rewriteHost.hidden=!enabled;report.hidden=enabled;
         analyze.textContent=enabled?"Preview rewritten prompts":"Analyze / preview";
         save.textContent=enabled?"Rewrite and save":"Process and save";
+        save.classList.remove("secondary","outline");
         analyze.title=enabled?"Rewrite the preview sample using the native LLM; no dataset saved.":help["Analyze / preview"];
         save.title=enabled?"Rewrite the selected prompts using the native LLM and save a new set.":help["Process and save"];
         scope.schedule();

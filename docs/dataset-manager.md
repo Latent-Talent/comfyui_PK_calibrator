@@ -4,7 +4,7 @@
 
 The Dataset Manager separates acquiring data, modifying data and selecting the final calibration corpus. Open it directly from the database sidebar icon, the Plato Keys application menu or the calibrator's link. Each opens the same modal. Current ComfyUI frontends use the native sidebar onToggle callback; older frontends have a compatibility fallback.
 
-The Collect / Process / Prepare tabs preserve their controls while switching between tabs. Settings are retained in browser page memory when closing and reopening the modal, but generally reset on page reload. Saved sets persist on the server. Hover over a setting or its label for help.
+The Collect / Process / Review / Prepare / Calibrate tabs preserve their controls while switching between tabs. Settings are retained in browser page memory when closing and reopening the modal, but generally reset on page reload. Saved sets persist on the server. Hover over a setting or its label for help.
 
 | Tab | Purpose | Execution |
 | --- | --- | --- |

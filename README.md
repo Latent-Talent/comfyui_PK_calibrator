@@ -4,7 +4,7 @@ An application-wide prompt dataset manager and local-model Plato Key calibration
 
 Supported calibration presets: **Krea 2** and **MOSS-Image**. The dataset manager is independent of the diffusion architecture.
 
-Requires [ComfyUI-PlatoKeys](https://github.com/Nynxz/ComfyUI-PlatoKeys) and a recent [ComfyUI](https://github.com/Comfy-Org/ComfyUI) with the V3 node API. The LLM rewriting feature also requires native text generation (TextGenerateV2).
+Requires [ComfyUI-PlatoKeys](https://github.com/Nynxz/ComfyUI-PlatoKeys) and a recent [ComfyUI](https://github.com/Comfy-Org/ComfyUI) with compatible native model loading and custom extension support. The LLM rewriting feature also requires native text generation (TextGenerateV2).
 
 ## Features
 
