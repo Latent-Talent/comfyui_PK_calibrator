@@ -177,6 +177,7 @@ async def collect(config, key, update):
                 if normalized in seen:
                     continue
                 seen.add(normalized)
+                row["civitai_host"] = config["host"]
                 rows.append(row)
                 if len(rows) >= target:
                     break

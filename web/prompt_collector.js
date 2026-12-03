@@ -165,6 +165,11 @@ function openCollector() {
       .pk-prompt-collector .pk-review-card .pk-review-text{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;margin:6px 0 8px}
       .pk-prompt-collector .pk-review-card details{margin:0}
       .pk-prompt-collector .pk-review-card details>summary{font-size:12px}
+      .pk-prompt-collector .pk-review-image{margin:8px 0;padding:8px;border:1px solid var(--pk-border);border-radius:6px;background:var(--pk-bg)}
+      .pk-prompt-collector .pk-review-image>p{font-size:12px;color:var(--pk-muted);margin:0 0 6px}
+      .pk-prompt-collector .pk-review-image-media{display:grid;justify-items:center;gap:6px}
+      .pk-prompt-collector .pk-review-image-media img{display:block;max-width:100%;max-height:min(420px,55vh);width:auto;height:auto;object-fit:contain;border-radius:4px}
+      .pk-prompt-collector .pk-review-image-media a{font-size:12px;color:var(--pk-focus)}
       @container (max-width:280px){.pk-prompt-collector .pk-review-pager{grid-template-columns:1fr 1fr}.pk-prompt-collector .pk-review-page{grid-row:1;grid-column:1/-1}}
       @media (max-height:550px){.pk-prompt-collector .pk-review-results{height:clamp(100px,36vh,240px)}}
       .pk-prompt-collector .pk-tabs button:not([aria-selected=true]):not(:disabled):hover{opacity:1;background:var(--pk-input)}

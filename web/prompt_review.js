@@ -29,6 +29,41 @@ export function createReview(panel,{el,field,request}){
     function updateTitles(){datasetTitle.textContent="Saved datasets · "+session.sets.length+" selected";filterTitle.textContent="Metadata filters"+(session.filters.length?" · "+session.filters.length+" active":"");}
     function invalidate(){last=null;previous.disabled=next.disabled=true;results.replaceChildren();results.scrollTop=0;position.textContent=session.sets.length?"Loading…":"No selection";updateTitles();el("p",session.sets.length?"Loading matching prompts…":"Select a saved dataset to review.",results);}
     function showError(message){invalidate();results.replaceChildren();el("p","Review unavailable: "+message,results).setAttribute("role","alert");}
+    function addImagePreview(card,header,row){
+        const id=row.civitai_image_id;
+        if(!Number.isSafeInteger(id)||id<=0)return;
+        const button=el("button","View image",header);
+        tip(button,"Fetch the original Civitai image on demand. Rewritten or cleaned prompts may differ from the original.");
+        const preview=el("div","",card);preview.className="pk-review-image";preview.hidden=true;
+        const message=el("p","",preview);message.setAttribute("role","status");
+        const media=el("div","",preview);media.className="pk-review-image-media";
+        let loading=false,loaded=false;
+        function alive(){return !closed&&card.isConnected;}
+        function fail(text){if(!alive())return;loading=false;loaded=false;media.replaceChildren();message.textContent=text;button.disabled=false;button.textContent="Retry image";}
+        button.onclick=async()=>{
+            if(loading)return;
+            if(loaded){preview.hidden=!preview.hidden;button.textContent=preview.hidden?"View image":"Hide image";return;}
+            loading=true;button.disabled=true;button.textContent="Loading…";preview.hidden=false;
+            message.textContent="Looking up original Civitai image…";media.replaceChildren();
+            try{
+                const info=await request("/review/image",{dataset:row.metadata.input_set,image_id:id});
+                if(!alive())return;
+                if(info.image_id!==id||typeof info.url!=="string")throw Error("Invalid image lookup response.");
+                const img=el("img","",media);
+                img.alt="Original Civitai image associated with the saved prompt";
+                img.referrerPolicy="no-referrer";img.decoding="async";
+                img.onload=()=>{
+                    if(!alive())return;
+                    loaded=true;loading=false;button.disabled=false;button.textContent="Hide image";
+                    message.textContent="Original Civitai image (prompt may have been modified since collection).";
+                };
+                img.onerror=()=>fail("Image could not be loaded from Civitai. It may be unavailable or blocked by the browser.");
+                const link=el("a","Open on Civitai",media);link.href=info.page_url;link.target="_blank";link.rel="noopener noreferrer";
+                img.src=info.url;
+                message.textContent="Loading image…";
+            }catch(e){fail(e.message||"Image lookup failed.");}
+        };
+    }
     function render(data){
         last=data;session.page=data.page;position.textContent="Page "+data.page+" of "+data.pages+" · "+data.matched.toLocaleString()+" matches";
         previous.disabled=data.page<=1;next.disabled=data.page>=data.pages;
@@ -42,6 +77,7 @@ export function createReview(panel,{el,field,request}){
             copy.onclick=async()=>{try{await navigator.clipboard.writeText(row.prompt);copy.textContent="Copied";}catch(e){copy.textContent="Copy unavailable";}};
             el("p",(row.metadata.content_rating||"Unrated")+" · "+(row.metadata.source||"Unknown source")+(row.metadata.base_model?" · "+row.metadata.base_model:""),card).className="pk-review-meta";
             el("p",row.prompt,card).className="pk-review-text";
+            addImagePreview(card,h,row);
             const details=el("details","",card);el("summary","Metadata",details);
             el("pre",JSON.stringify(row.metadata,null,2),details).style.cssText="white-space:pre-wrap;overflow-wrap:anywhere";
         }

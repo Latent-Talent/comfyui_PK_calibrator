@@ -5,6 +5,7 @@ from collections import deque
 from aiohttp import web
 from server import PromptServer
 from .prompt_collector import library
+from . import civitai_preview
 from .processing.scope import discover,configuration,rating_label,fields,matches,MISSING
 
 routes=PromptServer.instance.routes
@@ -50,7 +51,8 @@ def browse(data,lib=None):
         for key in ("rating_bits","rewrite_original_rating_bits"):
             value=metadata.pop(key,None)
             metadata["content_rating" if key=="rating_bits" else "original_content_rating"]=rating_label(value) if type(value) is int and 1<=value<=31 else "Unrated"
-        result.append(dict(prompt=row["prompt"],metadata=metadata))
+        result.append(dict(prompt=row["prompt"],metadata=metadata,
+                           civitai_image_id=civitai_preview.image_id(row.get("image_id")) if civitai_preview.is_reference(row) else None))
     response=dict(input=total,matched=matched,selected=matched,page=page,pages=pages,rows=result)
     if available is not None:response["fields"]=available
     return response
@@ -65,3 +67,30 @@ async def review(request):
         except Exception:
             log.exception("Dataset Manager review failed")
             return web.json_response({"error":"Could not review the selected datasets. Check the ComfyUI console for details."},status=500)
+
+
+# Independent of the browse lock: slow external lookups must not block paging.
+preview_slots=asyncio.Semaphore(3)
+
+@routes.post("/pk_calibrator/review/image")
+async def image_preview(request):
+    try:
+        data=await request.json()
+        if not isinstance(data,dict):
+            raise ValueError("Invalid image preview request.")
+        from .prompt_collector import rating_bits
+        from . import civitai_credentials
+        ident,host,mask=await asyncio.to_thread(civitai_preview.reference,library(),data.get("dataset"),data.get("image_id"))
+        # Reuse the server credential if configured; otherwise use the public API.
+        status=await asyncio.to_thread(civitai_credentials.status)
+        key=await asyncio.to_thread(civitai_credentials.resolve_key) if status["saved"] or status["environment"] else ""
+        async with preview_slots:
+            result=await civitai_preview.lookup(ident,host,mask,key,rating_bits)
+        return web.json_response(result,headers={"Cache-Control":"no-store"})
+    except (ValueError,TypeError) as exc:
+        return web.json_response({"error":str(exc)},status=400)
+    except RuntimeError as exc:
+        return web.json_response({"error":str(exc)},status=502)
+    except Exception:
+        # Avoid logging request URLs, response bodies or credentials.
+        return web.json_response({"error":"Image preview failed. Check the saved Civitai credential and connectivity."},status=500)

@@ -70,3 +70,36 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(result["matched"],50001)
         self.assertEqual(result["rows"][0]["prompt"],"b")
         self.assertEqual(len(result["rows"]),1)
+
+
+    def test_image_reference_and_url(self):
+        preview=review.civitai_preview
+        self.lib.publish("Civitai",[{"prompt":"a flower","source":"civitai","image_id":123,"rating_bits":1}],
+                         metadata={"host":"civitai.red"})
+        data=review.browse({"sets":["Civitai"]},self.lib)
+        self.assertEqual(data["rows"][0]["civitai_image_id"],123)
+        self.assertEqual(preview.reference(self.lib,"Civitai",123),(123,"civitai.red",1))
+        with self.assertRaises(ValueError):
+            preview.reference(self.lib,"Civitai",124)
+        self.assertIsNone(self.browse()["rows"][0]["civitai_image_id"])
+        good="https://image.civitai.com/example/flower.jpeg"
+        self.assertTrue(preview.valid_url(good))
+        for bad in ("http://image.civitai.com/a.jpg","https://image.civitai.com.evil.test/a.jpg",
+                    "https://user@image.civitai.com/a.jpg","https://image.civitai.com:8080/a.jpg",
+                    "https://127.0.0.1/a.jpg","javascript:alert(1)"):
+            self.assertFalse(preview.valid_url(bad))
+        item={"id":123,"url":good,"type":"image","browsingLevel":1}
+        result=preview.result({"items":[item]},123,"civitai.red",1,lambda x:x["browsingLevel"])
+        self.assertEqual(result["url"],good)
+        with self.assertRaises(RuntimeError):
+            preview.result({"items":[dict(item,id=124)]},123,"civitai.red",1,lambda x:x["browsingLevel"])
+        with self.assertRaises(RuntimeError):
+            preview.result({"items":[dict(item,browsingLevel=2)]},123,"civitai.red",1,lambda x:x["browsingLevel"])
+
+    def test_rewritten_image_reference(self):
+        self.lib.publish("Rewrite",[{"prompt":"new flower","source":"llm_rewrite",
+                                     "rewrite_original_source":"civitai","image_id":456,
+                                     "rewrite_original_rating_bits":1,"civitai_host":"civitai.red"}])
+        row=review.browse({"sets":["Rewrite"]},self.lib)["rows"][0]
+        self.assertEqual(row["civitai_image_id"],456)
+        self.assertEqual(review.civitai_preview.reference(self.lib,"Rewrite",456),(456,"civitai.red",1))
