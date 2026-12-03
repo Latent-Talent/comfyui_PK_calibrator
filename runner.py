@@ -80,7 +80,11 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
         source_layers="", lora_rank=64, lora_epochs=3, lora_lr=0.0001,
         lora_batch=256, lora_device="auto", custom_prompts="", target_clip_type="auto",
         prompts_file="", cache_directory="", target_layers="", concat_source_layers=False,
-        append_hf_prompts=False, prepared=False, on_event=None, on_publish=None):
+        append_hf_prompts=False, prepared=False, on_event=None, on_publish=None,
+        execution_mode="native", check_cancel=None):
+    if execution_mode not in ("native","isolated"):
+        raise ValueError("Invalid calibration execution mode.")
+    check=check_cancel or mm.throw_exception_if_processing_interrupted
     available = models()
     if source not in available or target not in available:
         raise ValueError("Choose existing source and target checkpoints.")
@@ -156,10 +160,12 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
             if not p.is_file() or p.suffix.lower() not in (".txt", ".jsonl"):
                 raise ValueError("Prompt file must exist and be .txt or .jsonl.")
             cmd += ["--prompts-file", str(p)]
+        native_args=cmd[3:].copy()
+        residual_args=["--rank",str(lora_rank),"--epochs",str(lora_epochs),"--lr",str(lora_lr),
+                       "--train-batch",str(lora_batch),"--fit-device",lora_device]
         if method == "ridge_lora":
             cmd[2] = str(Path(__file__).with_name("lora_calibrate.py"))
-            cmd += ["--upstream", str(root), "--rank", str(lora_rank), "--epochs", str(lora_epochs),
-                    "--lr", str(lora_lr), "--train-batch", str(lora_batch), "--fit-device", lora_device]
+            cmd += ["--upstream", str(root), *residual_args]
         if prepared:
             cmd[2] = str(Path(__file__).with_name("prepared_calibrate.py"))
             if method == "ridge_lora":
@@ -180,61 +186,69 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
         mm.soft_empty_cache()
         bar = ProgressBar(100) if on_event is None else None
         if on_event: on_event(progress=0,log_path=str(log_path),message="Loading and encoding calibration prompts.")
-        q = queue.Queue()
         last = 0
         with log_path.open("w", encoding="utf-8", buffering=1) as log:
-            log.write(json.dumps(cmd) + "\n")
+            log.write(json.dumps({"execution_mode":execution_mode,"command":cmd}) + "\n")
             print(f"[Plato calibration] Log: {log_path}", flush=True)
-            proc = subprocess.Popen(cmd, cwd=str(root), env=env, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                                    errors="replace", start_new_session=os.name == "posix")
-            def read():
-                try:
-                    for line in proc.stdout:
-                        q.put(line)
-                finally:
-                    q.put(None)
-            thread = threading.Thread(target=read, daemon=True)
-            thread.start()
-            try:
-                while True:
-                    mm.throw_exception_if_processing_interrupted()
-                    try:
-                        line = q.get(timeout=0.25)
-                    except queue.Empty:
-                        continue
-                    if line is None:
-                        break
-                    print("[Plato calibration] " + line.rstrip(), flush=True)
-                    log.write(line)
-                    m = re.search(r"\[(src|tgt)\]\s+(\d+)/(\d+) prompts", line)
-                    l = re.search(r"\[lora\] (\d+)/(\d+) epochs", line)
-                    progress = last
+
+            def emit(line):
+                nonlocal last
+                for part in str(line).splitlines():
+                    print("[Plato calibration] " + part, flush=True)
+                    log.write(part+"\n")
+                    m = re.search(r"\[(src|tgt)\]\s+(\d+)/(\d+) prompts", part)
+                    l = re.search(r"\[lora\] (\d+)/(\d+) epochs", part)
+                    progress=last
+                    message=None
+                    if "Loading source CLIP" in part:message="Loading source encoder."
+                    elif "Loading target CLIP" in part:message="Loading target encoder."
                     if m:
-                        progress = (0 if m[1] == "src" else 35) + int(35 * int(m[2]) / max(1, int(m[3])))
-                    elif "Target encoding done" in line:
-                        progress = 70
+                        progress=(0 if m[1]=="src" else 35)+int(35*int(m[2])/max(1,int(m[3])))
+                        message=("Encoding source" if m[1]=="src" else "Encoding target")+f" · {m[2]}/{m[3]}"
+                    elif "Target encoding done" in part:
+                        progress=70;message="Fitting keys."
                     elif l:
-                        progress = 80 + int(19 * int(l[1]) / max(1, int(l[2])))
-                    elif "saved " in line:
-                        progress = min(99, max(72, last + 5))
-                    if progress > last:
-                        if bar: bar.update_absolute(progress, 100)
-                        last = progress
-                    if on_event: on_event(progress=last,line=line.rstrip())
-                while proc.poll() is None:
-                    mm.throw_exception_if_processing_interrupted()
+                        progress=80+int(19*int(l[1])/max(1,int(l[2])))
+                        message=f"Fitting Ridge LoRA · {l[1]}/{l[2]}"
+                    elif "saved " in part:progress=min(99,max(72,last+5))
+                    if progress>last:
+                        if bar:bar.update_absolute(progress,100)
+                        last=progress
+                    if on_event:on_event(progress=last,line=part,**({"message":message} if message else {}))
+            if execution_mode=="native":
+                from .native_calibrate import run_native
+                emit("Native calibration: using the server's ComfyUI model manager.")
+                run_native(root,native_args,cache,prepared=prepared,
+                           mix=bool(append_hf_prompts and (custom_prompts.strip() or prompts_file.strip())),
+                           residual=method=="ridge_lora",residual_args=residual_args,emit=emit,check=check)
+            else:
+                q=queue.Queue()
+                proc=subprocess.Popen(cmd,cwd=str(root),env=env,stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT,text=True,encoding="utf-8",
+                                      errors="replace",start_new_session=os.name=="posix")
+                def read():
                     try:
-                        proc.wait(timeout=0.25)
-                    except subprocess.TimeoutExpired:
-                        pass
-                if proc.returncode:
-                    raise RuntimeError(f"Calibration failed ({proc.returncode}). See {log_path}")
-            finally:
-                stop(proc)
-                thread.join(timeout=5)
-                proc.stdout.close()
-        mm.throw_exception_if_processing_interrupted()
+                        for line in proc.stdout:q.put(line)
+                    finally:q.put(None)
+                thread=threading.Thread(target=read,daemon=True)
+                thread.start()
+                try:
+                    while True:
+                        check()
+                        try:line=q.get(timeout=0.25)
+                        except queue.Empty:continue
+                        if line is None:break
+                        emit(line)
+                    while proc.poll() is None:
+                        check()
+                        try:proc.wait(timeout=0.25)
+                        except subprocess.TimeoutExpired:pass
+                    if proc.returncode:raise RuntimeError(f"Calibration failed ({proc.returncode}). See {log_path}")
+                finally:
+                    stop(proc)
+                    thread.join(timeout=5)
+                    proc.stdout.close()
+        check()
         expected = (*METHODS, "ridge_lora") if method == "ridge_lora" else METHODS
         for m in expected:
             p = export / f"{prefix}_{m}.safetensors"

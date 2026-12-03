@@ -27,7 +27,7 @@ DEFAULTS=dict(source="",target="",preset="krea2",source_clip_type="qwen_image",
               save_dtype="fp16",seed=42,output_name="",source_layers="",target_layers="",
               concat_source_layers=False,lora_rank=64,lora_epochs=3,lora_lr=0.0001,
               lora_batch=256,lora_device="auto",custom_prompts="",prompts_file="",
-              cache_directory="",append_hf_prompts=False,prompt_set=NONE)
+              cache_directory="",append_hf_prompts=False,prompt_set=NONE,execution_mode="native")
 BOUNDS=dict(num_prompts=(20,50000),val_prompts=(1,5000),batch_size=(1,32),
             max_length=(64,4096),seed=(0,2147483647),lora_rank=(1,512),
             lora_epochs=(1,50),lora_lr=(0.000001,0.01),lora_batch=(16,4096))
@@ -53,7 +53,7 @@ def config(data):
     for key,options in dict(preset=("krea2","moss_image"),method=(*runner.METHODS,"ridge_lora","all"),
                             quality=(*runner.QUALITY,"custom"),save_dtype=("fp16","bf16","fp32"),
                             source_clip_type=runner.clip_types(),target_clip_type=runner.clip_types(True),
-                            lora_device=("auto","cuda","cpu")).items():
+                            lora_device=("auto","cuda","cpu"),execution_mode=("native","isolated")).items():
         if cfg[key] not in options: raise ValueError("Invalid "+key+".")
     selected=cfg.pop("prompt_set")
     rows=None
@@ -112,7 +112,10 @@ def work(job):
                     if job["cancel"].is_set():raise RuntimeError("Calibration cancelled before publishing.")
                     mm.throw_exception_if_processing_interrupted()
                     update(job,status="publishing",message="Publishing completed key files.")
-            paths,log_path,report=runner.run(**cfg,on_event=lambda **kw:update(job,**kw),on_publish=publishing)
+            def check():
+                if job["cancel"].is_set():raise RuntimeError("Calibration cancelled.")
+                mm.throw_exception_if_processing_interrupted()
+            paths,log_path,report=runner.run(**cfg,on_event=lambda **kw:update(job,**kw),on_publish=publishing,check_cancel=check)
         chosen=paths["ridge" if cfg["method"]=="all" else cfg["method"]]
         update(job,status="complete",progress=100,message="Calibration complete.",key_path=str(chosen),
                key_files={k:str(v) for k,v in paths.items()},log_path=str(log_path),report=report[:200000])
@@ -158,7 +161,7 @@ async def start(request):
             ident=uuid.uuid4().hex
             job=dict(cfg=cfg,rows=rows,cancel=threading.Event(),lines=deque(maxlen=120),
                      state=dict(id=ident,status="queued",progress=0,source=cfg["source"],target=cfg["target"],
-                                prompt_set=selected,message="Waiting for the current workflow to finish."))
+                                prompt_set=selected,execution_mode=cfg["execution_mode"],message="Waiting for the current workflow to finish."))
             with guard:active=job
             try:gate.submit(ident,lambda:work(job),lambda exc:failed(job,exc))
             except RuntimeError:
@@ -184,3 +187,20 @@ async def cancel(request):
         update(job,status="cancelled",message="Calibration cancelled before execution.")
         job["rows"]=job["cfg"]=None
     return web.json_response(snapshot())
+
+
+@web.middleware
+async def protect_monitor_mutation(request,handler):
+    if request.method=="POST" and request.path in ("/aimdo/unload_all","/aimdo/unload_model","/aimdo/reset_watermark"):
+        gate=rewrite_jobs.reservation
+        if gate is not None and gate.busy():
+            return web.json_response({"error":"Dataset Manager GPU operation is active. Cancel or wait before changing model residency."},status=409)
+    return await handler(request)
+
+# Custom extension initialization precedes aiohttp application startup.
+# Never modify another extension's own module or route registration.
+app=PromptServer.instance.app
+if not app.frozen:
+    app.middlewares.append(protect_monitor_mutation)
+else:
+    log.warning("Could not install memory-monitor mutation guard; avoid manual unloading during Dataset Manager jobs.")
