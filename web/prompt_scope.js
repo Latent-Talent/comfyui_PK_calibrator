@@ -11,7 +11,7 @@ const ratingOperators=["equals","not equals","exists","missing"];
 const ratingNames=[[1,"PG"],[2,"PG-13"],[4,"R"],[8,"X"],[16,"XXX"]];
 function ratingName(value){return ratingNames.filter(([bit])=>Number(value)&bit).map(([,name])=>name).join(" / ");}
 function title(key){return labels[key]||key.replace("hf_metadata.","HF · ").replace("stats.","Popularity · ");}
-export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,review=false,session=processingSession,onResult,onInvalid,onFilterChange,onError}){
+export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,review=false,wordHost=null,session=processingSession,onResult,onInvalid,onFilterChange,onError}){
     const box=el("fieldset","",parent);box.style.cssText="margin:16px 0;padding:12px;border:1px solid var(--border-color,#666);border-radius:6px";
     el("legend",review?"Filter prompts":"Prompt selection",box);
     const note=el("p",review?"Filter saved prompts for inspection.":"Filter the selected sets, then choose which matching prompts to process. Indexes start at 1.",box);
@@ -21,7 +21,9 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
     const clear=el("button","Clear filters",head);
     tip(add,"Add a metadata comparison. All rules must match. Only fields present in the selected input are offered.");
     const rules=el("div","",box);rules.style.cssText="display:grid;gap:8px";
-    const wordTags=review?null:createWordTags(box,{el,field,session,onChange:()=>schedule(),onSearch:()=>schedule()});
+    const wordTags=createWordTags(wordHost||box,{el,field,session,
+        context:review?"text- and metadata-filtered input":"metadata-filtered input",
+        onChange:()=>{onFilterChange?.();schedule();},onSearch:()=>schedule()});
     const grid=el("div","",box);grid.className="pk-grid";grid.hidden=review;
     const mode=field(grid,"Selection mode","select",session.mode,["all","random","range"]);
     for(const o of mode.options)o.textContent={all:"All matching prompts",random:"Random sample",range:"Range by index"}[o.value];
@@ -153,5 +155,5 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM,
         if(!locked&&pending)schedule(needDiscovery,needExact);
     }
     showMode();drawRules();
-    return {settings,valid,schedule,setLocked,close(){closed=true;clearTimeout(timer);}};
+    return {settings,valid,schedule,setLocked,invalidateWords:()=>wordTags.invalidate(),close(){closed=true;clearTimeout(timer);}};
 }

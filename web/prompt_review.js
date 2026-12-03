@@ -16,6 +16,7 @@ export function createReview(panel,{el,field,request}){
     const size=field(grid,"Prompts per page","select",session.size,["10","20","50"]);
     fieldTip(order,"Sort matches by stored membership order, popularity or character length.");
     fieldTip(size,"Number of prompts displayed per page.");
+    const wordHost=el("div","",panel);
     const filterBox=el("details","",panel);filterBox.className="pk-review-controls";filterBox.open=session.filters.length>0;
     const filterTitle=el("summary","Metadata filters",filterBox);
     const filters=el("div","",filterBox);
@@ -82,9 +83,9 @@ export function createReview(panel,{el,field,request}){
             el("pre",JSON.stringify(row.metadata,null,2),details).style.cssText="white-space:pre-wrap;overflow-wrap:anywhere";
         }
     }
-    const scope=createScope(filters,{el,field,request,review:true,session,getInputs:()=>({sets:[...session.sets],query:query.value,order:order.value,page:session.page,page_size:Number(size.value)}),getOptions:()=>({}),isLLM:()=>false,onResult:render,onInvalid:invalidate,onFilterChange:()=>{session.page=1;},onError:showError});
+    const scope=createScope(filters,{el,field,request,review:true,wordHost,session,getInputs:()=>({sets:[...session.sets],query:query.value,order:order.value,page:session.page,page_size:Number(size.value)}),getOptions:()=>({}),isLLM:()=>false,onResult:render,onInvalid:invalidate,onFilterChange:()=>{session.page=1;},onError:showError});
     function change(discovery=false){session.page=1;scope.schedule(discovery);}
-    query.oninput=()=>{session.query=query.value;change();};
+    query.oninput=()=>{session.query=query.value;scope.invalidateWords();change();};
     order.onchange=()=>{session.order=order.value;change();};
     size.onchange=()=>{session.size=size.value;change();};
     previous.onclick=()=>{if(last&&last.page>1){session.page=last.page-1;scope.schedule();}};

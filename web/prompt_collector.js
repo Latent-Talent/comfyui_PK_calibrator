@@ -567,6 +567,7 @@ function openCollector() {
         closed = true;
         clearInterval(timer);
         processor.close();
+        preparer.close();
         reviewer.close();
         calibrator.close();
         remember();

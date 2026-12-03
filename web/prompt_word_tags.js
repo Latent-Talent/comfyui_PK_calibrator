@@ -1,7 +1,7 @@
-// Native counted autocomplete and polarity chips, scoped to Process.
+// Shared native counted autocomplete and polarity chips.
 import {tip,fieldTip} from "./setting_help.js";
 
-export function createWordTags(parent,{el,field,session,onChange,onSearch}){
+export function createWordTags(parent,{el,field,session,onChange,onSearch,context="metadata-filtered input"}){
     session.wordTags??=[];
     session.wordQuery??="";
     const section=el("div","",parent);section.className="pk-word-tags";
@@ -12,11 +12,11 @@ export function createWordTags(parent,{el,field,session,onChange,onSearch}){
     selected.setAttribute("aria-label","Selected word tags");
     const input=field(section,"Search words","input",session.wordQuery);
     input.maxLength=128;input.placeholder="Type to find a word…";input.autocomplete="off";
-    fieldTip(input,"Search whole words in the metadata-filtered input. Each count is the number of prompts containing the word.");
+    fieldTip(input,"Search whole words in the "+context+". Each count is the number of prompt memberships containing the word, before tags are applied.");
     const suggestions=el("div","",section);suggestions.className="pk-word-suggestions";suggestions.hidden=true;
     suggestions.setAttribute("role","group");suggestions.setAttribute("aria-label","Matching words");
     const status=el("p","",section);status.className="pk-word-hint";status.setAttribute("role","status");
-    let locked=false,counts={},items=[],base=null,pending=false,active=-1;
+    let locked=false,counts={},items=[],base=null,matched=null,pending=false,active=-1;
     const fmt=n=>Number(n).toLocaleString();
     function drawTags(){
         selected.replaceChildren();
@@ -57,8 +57,8 @@ export function createWordTags(parent,{el,field,session,onChange,onSearch}){
         status.textContent=locked?"Word tags locked while processing.":pending?"Searching prompts…":
             base===null?"Select datasets to search their vocabulary.":
             session.wordTags.length>=50?"50-tag limit reached.":
-            input.value.trim()&&!list.length?"No matching unselected words. Counts use the metadata-filtered input.":
-            fmt(base)+" prompts in word-count scope. + requires every positive word; − excludes any negative word.";
+            input.value.trim()&&!list.length?"No matching unselected words. Counts use the "+context+".":
+            fmt(matched??base)+" / "+fmt(base)+" prompt memberships match. + requires every positive word; − excludes any negative word.";
     }
     input.oninput=()=>{
         session.wordQuery=input.value;items=[];active=-1;pending=!!input.value.trim();
@@ -78,11 +78,11 @@ export function createWordTags(parent,{el,field,session,onChange,onSearch}){
     clear.onclick=()=>{session.wordTags=[];drawTags();onChange();};
     function update(result){
         if(!result)return;
-        counts=Object.assign(Object.create(null),result.counts||{});base=result.base;
+        counts=Object.assign(Object.create(null),result.counts||{});base=result.base;matched=result.matched??null;
         items=result.suggestions||[];pending=false;active=-1;drawTags();drawSuggestions();
     }
     function invalidate(){
-        items=[];base=null;counts=Object.create(null);pending=false;active=-1;
+        items=[];base=null;matched=null;counts=Object.create(null);pending=false;active=-1;
         drawTags();drawSuggestions();
     }
     function error(message){
