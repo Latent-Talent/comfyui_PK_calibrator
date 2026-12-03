@@ -1,4 +1,4 @@
-"""Application-wide dataset rewriting using the native ComfyUI execution queue."""
+"""Application-wide dataset rewriting with exclusive native-worker reservation."""
 import asyncio
 from collections import deque
 import math
@@ -7,10 +7,12 @@ import time
 import uuid
 from aiohttp import web
 from server import PromptServer
-import execution
+import logging
+import torch
 import comfy.model_management as mm
-from comfy_api.latest import io
-from .processing.datasets import load,save
+import comfy.utils as comfy_utils
+from .worker_reservation import WorkerReservation
+from .processing.datasets import save
 from .processing.pipeline import summary
 from .processing.scope import scoped_process
 from .processing.rewrite import SYSTEM,user_message,parse_result,derived
@@ -21,6 +23,13 @@ lock=asyncio.Lock()
 guard=threading.RLock()
 active=None
 TERMINAL={"complete","error","cancelled","idle"}
+log=logging.getLogger(__name__)
+reservation=None
+try:
+    # Custom nodes are initialized before the native prompt worker starts.
+    reservation=WorkerReservation(PromptServer.instance.prompt_queue,mm.interrupt_current_processing)
+except Exception:
+    log.exception("Dataset Manager could not reserve the native worker; LLM rewriting is unavailable")
 
 def model_options():
     from nodes import CLIPLoader
@@ -80,7 +89,7 @@ def run_job(job,clip):
     recent=deque(maxlen=cfg["previous_count"])
     changed=failed=0; started=time.monotonic()
     try:
-        update(job,status="running",message="Rewriting with native ComfyUI generation.")
+        update(job,status="running",message="GPU worker reserved · rewriting prompts.")
         for index,row in enumerate(rows):
             if job["cancel"].is_set():
                 finish(job,"cancelled","Cancelled; no set saved."); return
@@ -128,36 +137,42 @@ def run_job(job,clip):
             finish(job,"error","Native generation or save failed. See ComfyUI console.")
             raise
 
-class DatasetRewriteWorker(io.ComfyNode):
-    @classmethod
-    def define_schema(cls):
-        return io.Schema(node_id="plato_keys.DatasetRewriteWorker",display_name="Dataset Rewrite Worker",
-            category="conditioning/plato keys",is_output_node=True,is_dev_only=True,
-            inputs=[io.Clip.Input("clip"),io.String.Input("request_id")],outputs=[])
-    @classmethod
-    def execute(cls,clip,request_id):
-        with guard:
-            job=active
-            if not job or job["state"]["id"]!=request_id or job["state"]["status"]!="queued":
-                raise RuntimeError("Dataset rewrite request expired.")
-        run_job(job,clip)
-        return io.NodeOutput()
+def reserved_work(job):
+    """Use the same worker and native loader as workflows, without executing a graph."""
+    cfg=job["cfg"]
+    worker_id=threading.get_ident()
+    prior=comfy_utils.PROGRESS_BAR_HOOK
 
-async def monitor(job,pid):
-    queue=PromptServer.instance.prompt_queue
-    missing=0
-    while job["state"]["status"] not in TERMINAL:
-        await asyncio.sleep(.5)
-        if job["state"]["status"] in TERMINAL: return
-        history=queue.get_history(prompt_id=pid).get(pid)
-        running,pending=queue.get_current_queue_volatile()
-        missing=0 if any(item[1]==pid for item in [*running,*pending]) else missing+1
-        if history or missing>=4:
-            with guard:
-                if job["state"]["status"] not in TERMINAL:
-                    finish(job,"cancelled" if job["cancel"].is_set() else "error",
-                           "Queue item ended before completion; no set saved. Check ComfyUI console.")
+    def private_progress(value,total,preview=None,*args,**kwargs):
+        if threading.get_ident()==worker_id:
+            # Preserve cancellation checks without emitting progress tagged
+            # with the server's stale last_prompt_id / last_node_id.
+            mm.throw_exception_if_processing_interrupted()
             return
+        if prior is not None:
+            return prior(value,total,preview,*args,**kwargs)
+
+    try:
+        if job["cancel"].is_set():
+            finish(job,"cancelled","Cancelled; no set saved."); return
+        update(job,status="running",message="GPU worker reserved · loading text encoder.")
+        comfy_utils.set_progress_bar_global_hook(private_progress)
+        from nodes import CLIPLoader
+        with torch.inference_mode():
+            mm.throw_exception_if_processing_interrupted()
+            clip=CLIPLoader().load_clip(cfg["model"],type=cfg["clip_type"],device=cfg["device"])[0]
+            run_job(job,clip)
+    finally:
+        # Avoid replacing a hook installed concurrently by another extension.
+        if comfy_utils.PROGRESS_BAR_HOOK is private_progress:
+            comfy_utils.set_progress_bar_global_hook(prior)
+
+
+def reservation_error(job,exc):
+    if job["state"]["status"] not in TERMINAL:
+        finish(job,"cancelled" if job["cancel"].is_set() else "error",
+               "Cancelled; no set saved." if job["cancel"].is_set() else
+               "Native model loading or generation failed. See ComfyUI console.")
 
 @routes.get("/pk_calibrator/rewrite/models")
 async def models_route(request): return web.json_response(model_options())
@@ -173,23 +188,17 @@ async def start_route(request):
             return web.json_response({"error":"An LLM rewrite is already active."},status=409)
         try:
             job=await asyncio.to_thread(prepare,await request.json())
-            ident=uuid.uuid4().hex; pid=str(uuid.uuid4())
-            job["cancel"]=threading.Event(); job["prompt_id"]=pid
+            if reservation is None:
+                raise ValueError("Native worker reservation unavailable on this ComfyUI installation.")
+            ident=uuid.uuid4().hex
+            job["cancel"]=threading.Event()
             job["state"]=dict(id=ident,status="queued",mode=job["mode"],name=job["name"],
-                total=len(job["rows"]),done=0,changed=0,failed=0,examples=[],selection=job["report"]["selection"],message="Waiting in ComfyUI queue.")
-            cfg=job["cfg"]
-            graph={"1":{"class_type":"CLIPLoader","inputs":{"clip_name":cfg["model"],"type":cfg["clip_type"],"device":cfg["device"]}},
-                "2":{"class_type":"plato_keys.DatasetRewriteWorker","inputs":{"clip":["1",0],"request_id":ident}}}
-            ps=PromptServer.instance
-            valid=await execution.validate_prompt(pid,graph,None)
-            if not valid[0]: raise ValueError("Native queue validation failed: "+str(valid[1]))
+                total=len(job["rows"]),done=0,changed=0,failed=0,examples=[],selection=job["report"]["selection"],message="Waiting for the current workflow to finish.")
             with guard: active=job
             try:
-                num=ps.number; ps.number+=1
-                ps.prompt_queue.put((num,pid,graph,{"create_time":int(time.time()*1000),"comfy_usage_source":"plato-dataset-rewrite"},valid[2],{}))
+                reservation.submit(ident,lambda:reserved_work(job),lambda exc:reservation_error(job,exc))
             except Exception:
-                finish(job,"error","Queue submission failed."); raise
-            asyncio.create_task(monitor(job,pid))
+                finish(job,"error","Could not reserve the GPU worker."); raise
             return web.json_response(snapshot(),status=202)
         except (ValueError,TypeError,OSError) as exc:
             return web.json_response({"error":str(exc)},status=400)
@@ -202,11 +211,7 @@ async def cancel_route(request):
         job=active
         if not job or job["state"]["status"] in TERMINAL|{"saving"}: return web.json_response(snapshot())
         job["cancel"].set(); update(job,message="Cancellation requested.")
-        pid=job["prompt_id"]
-    queue=PromptServer.instance.prompt_queue
-    if queue.delete_queue_item(lambda item:item[1]==pid):
+        ident=job["state"]["id"]
+    if reservation is not None and reservation.cancel(ident)=="pending":
         finish(job,"cancelled","Cancelled; no set saved.")
-    else:
-        interrupt=getattr(queue,"interrupt_if_running",None)
-        if interrupt: interrupt(pid)
     return web.json_response(snapshot())

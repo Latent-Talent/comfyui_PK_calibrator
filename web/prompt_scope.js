@@ -55,18 +55,18 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM}
     function drawRules(){
         rules.replaceChildren();
         for(const rule of session.filters){
-            const row=el("div","",rules);row.style.cssText="display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.8fr) minmax(0,1.1fr) auto;gap:6px;align-items:center";
-            const key=el("select","",row);
+            const row=el("div","",rules);row.className="pk-filter-row";
+            const key=el("select","",row);key.className="pk-filter-field";
             key.setAttribute("aria-label","Metadata field");
             const choices=available.map(f=>({value:f.field,label:title(f.field)}));
             if(!choices.some(c=>c.value===rule.field))choices.unshift({value:rule.field,label:title(rule.field)+" (unavailable)"});
             selectOptions(key,choices,rule.field);
-            const op=el("select","",row);op.setAttribute("aria-label","Filter operator");
+            const op=el("select","",row);op.className="pk-filter-operator";op.setAttribute("aria-label","Filter operator");
             const rating=ratingFields.has(rule.field);
             const info=available.find(f=>f.field===rule.field);
             if(rating&&!ratingOperators.includes(rule.operator))rule.operator="equals";
             selectOptions(op,(rating?ratingOperators:operators).map(v=>({value:v,label:rating?({equals:"is", "not equals":"is not",exists:"is rated",missing:"is unrated"})[v]:v})),rule.operator);
-            const value=el(rating?"select":"input","",row);value.setAttribute("aria-label","Filter value");
+            const value=el(rating?"select":"input","",row);value.className="pk-filter-value";value.setAttribute("aria-label","Filter value");
             if(rating){
                 const observed=new Map((info?.values||[]).map(item=>[item.value,item]));
                 const masks=new Set([...ratingNames.map(([bit])=>String(bit)),...observed.keys()]);
@@ -87,7 +87,7 @@ export function createScope(parent,{el,field,request,getInputs,getOptions,isLLM}
                 if(info?.type==="number"&&info.min!==null)value.placeholder=info.min+" – "+info.max;
             }
             value.hidden=["exists","missing"].includes(rule.operator);
-            const remove=el("button","×",row);remove.type="button";remove.setAttribute("aria-label","Remove filter");
+            const remove=el("button","×",row);remove.className="pk-filter-remove";remove.type="button";remove.setAttribute("aria-label","Remove filter");
             tip(key,info?info.present+" prompts have this field; "+info.missing+" are missing.":"This field is not present in the current inputs; the filter remains active.");
             tip(op,rating?"Match the exact stored rating, exclude it from rated records, or select rated/unrated records. Combined ratings are distinct values.":"Case-insensitive text comparison, numeric comparison, or field presence. Missing values never match comparisons.");
             tip(value,rating?"Select a named rating. Counts refer to the selected input sets. Combined labels preserve the original recorded classification.":"Enter a value or choose a suggestion when available.");

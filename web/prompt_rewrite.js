@@ -37,8 +37,8 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode})
     const hint=el("p","",details),progress=el("progress","",details);progress.max=1;progress.value=0;
     const status=el("p","",details);status.setAttribute("role","status");
     const cancel=el("button","Cancel LLM processing",details);cancel.disabled=true;
-    tip(cancel,"Cancel this queue job without saving a partial set.");
-    const examples=el("div","",details);examples.style.cssText="max-height:420px;overflow:auto;display:grid;gap:12px";
+    tip(cancel,"Cancel the Dataset Manager worker reservation without interrupting an unrelated workflow or saving a partial set.");
+    const examples=el("div","",details);examples.className="pk-scroll-list";examples.style.cssText="max-height:420px;overflow-y:auto;display:grid;gap:12px";
     let active=false,starting=false,loading=false,closed=false,polling=false,version=0,lastSaved=null,timer,externalDisabled=false;
     const controls=[enabled,model,type,device,instruction,mtp,failure,reload,...Object.values(numbers)];
     function remember(){
@@ -57,7 +57,7 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode})
             const d=await request("/rewrite/models");
             if(closed)return;
             options(model,d.models,session.model);options(type,d.clip_types,session.clip_type);options(device,d.devices,session.device);
-            remember();hint.textContent=d.models.length?"CPU processing first; generation runs in the native ComfyUI queue.":"No local text encoders found.";
+            remember();hint.textContent=d.models.length?"CPU processing first; generation reserves the native worker between workflows.":"No local text encoders found.";
         }catch(e){hint.textContent=e.message;}
         finally{loading=false;reload.disabled=active||starting;}
     }
@@ -98,12 +98,12 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode})
         remember();
         if(!model.value||!type.value||!instruction.value.trim()){hint.textContent="Select a model and CLIP type, and enter a modification instruction.";return;}
         if(!Object.values(numbers).every(i=>i.value!==""&&i.checkValidity())){hint.textContent="Check numeric generation settings.";return;}
-        starting=true;version++;lock(true);hint.textContent="Submitting native rewrite job…";
+        starting=true;version++;lock(true);hint.textContent="Requesting native worker reservation…";
         try{
             const llm={model:model.value,clip_type:type.value,device:device.value,instruction:instruction.value,mtp:mtp.value,
                 failure:failure.value,...Object.fromEntries(Object.entries(numbers).map(([k,v])=>[k,Number(v.value)]))};
             const s=await request("/rewrite/start",{...data,llm,mode:commit?"save":"preview"});
-            if(!closed){hint.textContent="Native ComfyUI queue";render(s);}
+            if(!closed){hint.textContent="Exclusive native worker reservation";render(s);}
         }catch(e){if(!closed){lock(false);hint.textContent="Rewrite not started: "+e.message;}}
         finally{starting=false;}
     }

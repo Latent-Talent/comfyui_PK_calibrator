@@ -5,7 +5,7 @@ import sys
 import json
 from .prompt_collector import NONE, set_names, resolve_set, library
 from . import collector_routes, processing_routes, prepare_routes  # register HTTP routes
-from .rewrite_jobs import DatasetRewriteWorker
+from . import rewrite_jobs  # native worker reservation and HTTP routes
 
 WEB_DIRECTORY = "./web"
 
@@ -93,7 +93,7 @@ class Calibrate(io.ComfyNode):
 
 class Extension(ComfyExtension):
     async def get_node_list(self):
-        return [Calibrate, DatasetRewriteWorker]
+        return [Calibrate]
 
 async def comfy_entrypoint():
     return Extension()

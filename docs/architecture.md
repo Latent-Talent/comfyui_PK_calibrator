@@ -6,7 +6,7 @@
 
 | Component | Files | Responsibility |
 | --- | --- | --- |
-| Extension | __init__.py | V3 calibration and internal rewrite worker registration |
+| Extension | __init__.py | V3 calibration node registration and reservation setup |
 | App modal | web/prompt_collector.js | Shared tabs, collection status, saved sets, sidebar/menu/node entry points |
 | Process UI | web/prompt_processor.js, prompt_scope.js, prompt_rewrite.js | Filtering, subset selection, CPU and LLM processing controls |
 | Prepare UI | web/prompt_prepare.js | Source weights, coverage and snapshot building |
@@ -14,7 +14,7 @@
 | Collection | collector_routes.py, prompt_collector.py, hf_collector.py | Civitai requests, streaming HF imports, job status/cancel |
 | Storage | prompt_library.py, civitai_credentials.py | SQLite library, legacy migration, credential persistence |
 | Processing | processing/datasets.py, scope.py, pipeline.py, processing_routes.py | Input loading, metadata discovery, rule matching, seeded subset and CPU operations |
-| LLM rewrite | processing/rewrite.py, rewrite_jobs.py | Structured editing protocol, native queue worker, progress and save |
+| LLM rewrite | processing/rewrite.py, rewrite_jobs.py, worker_reservation.py | Structured editing protocol, exclusive native-worker reservation, progress and save |
 | Prepare | processing/prepare.py, prepare_routes.py | Quotas, normalized deduplication, validation allocation |
 | Calibration | runner.py, prompt_mix.py, prepared_calibrate.py, lora_calibrate.py | Subprocess launch, upstream corpus adapters and low-rank refinement |
 
@@ -46,8 +46,8 @@ Use a SQLite-consistent backup of library.sqlite3. When copying files manually, 
 
 - Collection runs outside the ComfyUI generation queue. Civitai uses asynchronous HTTP, HF streams in a worker thread. One active collection per server; completed jobs publish transactionally.
 - CPU processing and preparation use worker threads. Scope preview has a separate lock and performs lightweight counts unless exact CPU counts are requested. Both CPU and LLM modes use the same filtering/sampling pipeline.
-- LLM rewriting queues an internal graph containing CLIPLoader and plato_keys.DatasetRewriteWorker. The graph carries an opaque request ID; original text and instructions are held in server-side job state, not workflow inputs. The worker runs TextGenerateV2 sequentially using the loaded encoder. The job state exposes progress and a bounded set of text examples through the status route. Native model management controls device placement.
-- LLM cancellation targets the queued job or running job, with cooperative checks between prompts. Publication happens after successful completion. Persistent resume and partial set publication are not implemented.
+- LLM rewriting reserves the native prompt worker at its get() boundary, before the next queued workflow. The reservation adapter is installed at custom-node initialization. It invokes the native CLIPLoader and TextGenerateV2 directly on the worker under inference mode; no synthetic workflow, node IDs, or workflow-history entry are created. The queue mutex is released during GPU work so normal workflow submission and inspection remain available. Job state exposes progress and bounded examples through the status route; a thread-scoped progress hook prevents stale workflow-node attribution. Native model management controls device placement.
+- LLM cancellation withdraws the pending reservation or signals interruption only for the matching active reservation, with cooperative checks between prompts. The interrupt flag is cleared before the worker resumes normal jobs. Publication happens after successful completion. Persistent resume and partial set publication are not implemented.
 - Calibration uses a subprocess to isolate upstream scripts and encodes both source and target there. Prompt-mixing/prepared wrappers patch only the child process's corpus function; upstream source files are not modified. This path is not a shared in-process activation cache.
 
 ## Internal HTTP routes
@@ -72,7 +72,7 @@ All paths below have the prefix /pk_calibrator. These are the Dataset Manager's 
 | POST | /process/save | CPU processing and publish |
 | GET | /rewrite/models | Native loader model/type/device choices |
 | GET | /rewrite/status | Rewrite job state and examples |
-| POST | /rewrite/start | Queue preview or full rewrite |
+| POST | /rewrite/start | Reserve worker for preview or full rewrite |
 | POST | /rewrite/cancel | Cancel rewrite |
 | GET | /prepare/presets | Preparation presets |
 | POST | /prepare/preview | Coverage and quota preview |

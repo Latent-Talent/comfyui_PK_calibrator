@@ -22,7 +22,7 @@
 | LLM invalid JSON | Increase Max output tokens or use a more instruction-following model; use keep only if retaining originals on invalid output is acceptable. |
 | Rewrites repeat additions | Try a nonzero Previous processed prompts count and an explicit diversity instruction. This is local context, not global duplicate control. |
 | Rewritten prompts lose content ratings | Changed text is not assumed to have the original rating; use Original content rating for provenance or include unrated in Prepare if appropriate. |
-| Rewrite waits in queue | Native execution shares the ComfyUI queue. Existing jobs may run first. |
+| Rewrite waits in queue | The Dataset Manager waits for the currently executing workflow to finish, then reserves the native worker before pending workflows. Check the modal status. |
 | Prepare cannot save | Inspect requested vs actual quotas. Reduce total or adjust weights/filters for overlapping or insufficient source sets. |
 | Validation count rejected | Set it to at most 10% of total, including validation in total. |
 | Prepared set not listed on node | Refresh prompt_set. Ensure the selected set was saved, not only previewed. |

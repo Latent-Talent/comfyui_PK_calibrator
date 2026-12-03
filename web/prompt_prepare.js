@@ -8,7 +8,7 @@ export function createPreparePanel(panel,{el,field,request}){
     const head=el("div","",panel);head.className="pk-head";
     el("h3","Source composition",head);
     const refreshButton=el("button","Refresh",head);
-    const list=el("div","",panel);list.style.cssText="display:grid;gap:6px;max-height:220px;overflow:auto";
+    const list=el("div","",panel);list.className="pk-scroll-list";list.style.cssText="display:grid;gap:6px;max-height:220px;overflow-y:auto";
     el("p","Weights are relative. Duplicate prompts shared by sources are selected only once.",panel);
     const name=field(panel,"Prepared dataset name","input",session.name);name.maxLength=80;
     const preset=field(panel,"Preparation preset","select",session.preset,["Balanced lengths","Random sample","Popular + balanced","Custom"]);
@@ -53,11 +53,11 @@ export function createPreparePanel(panel,{el,field,request}){
         for(const k of Object.keys(session.weights))if(!valid.has(k))delete session.weights[k];
         if(!items.length)el("p","Collect or process a set first.",list);
         for(const item of items){
-            const row=el("div","",list);row.style.cssText="display:flex;align-items:center;gap:8px";
+            const row=el("div","",list);row.className="pk-set-row";
             const checked=Object.prototype.hasOwnProperty.call(session.weights,item.name);
             const cb=checkbox(row,item.name+" — "+item.count.toLocaleString()+" prompts",checked);
             fieldTip(cb,"Include this saved set in the candidate pool. Its relative weight determines its requested share.");
-            const weight=el("input","",row);weight.type="number";weight.min=1;weight.max=100;weight.step=1;
+            const weight=el("input","",row);weight.className="pk-weight";weight.type="number";weight.min=1;weight.max=100;weight.step=1;
             weight.value=checked?String(session.weights[item.name]):"1";weight.style.width="76px";
             weight.setAttribute("aria-label","Weight for "+item.name);weight.disabled=busy||!checked;cb.disabled=busy;
             tip(weight,"Relative source weight (1–100). For example, weights 3 and 1 request 75% and 25%. Duplicate overlap or insufficient eligible prompts can prevent the quota from being met.");

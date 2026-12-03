@@ -72,3 +72,5 @@ Restart ComfyUI and refresh the browser. Back up the prompt library and existing
 - The extension is designed for a trusted ComfyUI server. The Civitai credential is stored locally on the server, not encrypted. Do not expose its routes to untrusted clients.
 - Dataset source metadata and rating classifications are not independently verified. Review rights and licenses before redistributing collected prompts or resulting datasets.
 - The repository includes regression tests; native model, live provider and frontend compatibility need validation on the installed versions. This documentation does not certify those integrations as tested.
+
+Dataset Manager GPU rewrites reserve the native worker between workflows instead of submitting a synthetic workflow. Ordinary workflows can be queued while the reservation is active and execute after release. Progress is reported in the modal, not on a workflow node. The reservation relies on the verified upstream PromptQueue worker boundary and fails closed if the required queue interface is unavailable.

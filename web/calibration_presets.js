@@ -23,10 +23,10 @@ function elem(tag,text,parent){
 }
 function show(node){
     const d=elem("dialog","",document.body);
-    d.style.cssText="background:var(--comfy-menu-bg,#242424);color:var(--input-text,#eee);border:1px solid var(--border-color,#666);border-radius:8px;width:min(480px,90vw);padding:20px;box-sizing:border-box";
+    d.style.cssText="background:var(--comfy-menu-bg,#242424);color:var(--input-text,#eee);border:1px solid var(--border-color,#666);border-radius:8px;width:min(480px,90vw);max-width:90vw;max-height:88vh;padding:clamp(12px,3vw,20px);box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overflow-wrap:anywhere";
     elem("h3","Calibration presets",d);
     elem("p","Apply a built-in profile or save the current node settings. Built-in profiles only change the listed calibration choices; models and prompt sets remain unchanged.",d);
-    const select=elem("select","",d);select.style.width="100%";
+    const select=elem("select","",d);select.style.cssText="width:100%;min-width:0;max-width:100%;text-overflow:ellipsis";
     const name=elem("input","",d);name.placeholder="New preset name";name.maxLength=80;name.style.cssText="width:100%;margin:12px 0;box-sizing:border-box";
     const actions=elem("div","",d);actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
     const apply=elem("button","Apply",actions),save=elem("button","Save current",actions),

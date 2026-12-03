@@ -9,7 +9,7 @@ The Collect / Process / Prepare tabs preserve their controls while switching bet
 | Tab | Purpose | Execution |
 | --- | --- | --- |
 | Collect | Acquire and store source prompts | Network streaming, outside generation queue |
-| Process | Filter, sample, clean and optionally rewrite | CPU; native ComfyUI queue for LLM editing |
+| Process | Filter, sample, clean and optionally rewrite | CPU; exclusive native worker reservation for LLM editing |
 | Prepare | Build a reproducible calibration snapshot | CPU |
 
 ## 1. Collect
@@ -157,7 +157,7 @@ Processing supports at most 50 selected sets, 50,000 input records and 64 MiB of
 
 Enable **Modify prompts using a local LLM** in Process. The model and generation controls appear and the action buttons change to Preview rewritten prompts and Rewrite and save.
 
-This stage edits each surviving prompt using ComfyUI's native CLIPLoader and TextGenerateV2, in the normal queue. It does not call an external API or require the separate Native LLM API extension. The selected checkpoint must support native text generation, not just embedding extraction. The loader is reused for the job.
+This stage edits each surviving prompt using ComfyUI's native CLIPLoader and TextGenerateV2, under an exclusive native-worker reservation between workflows. It does not call an external API or require the separate Native LLM API extension. The selected checkpoint must support native text generation, not just embedding extraction. The loader is reused for the job.
 
 | Setting | Default / range | Effect |
 | --- | --- | --- |
@@ -207,7 +207,7 @@ If the edit does not apply, the model is instructed to return the original. Outp
 
 Changed rows record rewrite provenance and a hash of the pre-rewrite text. Source rating and popularity are moved to original metadata rather than treated as verified ratings/popularity of the new text. Unchanged rows retain their metadata. Prepared split labels are removed, so rewritten outputs should be prepared again.
 
-The progress display tracks completed, changed and invalid rows. Cancellation does not publish a partial dataset. Jobs run sequentially within the normal ComfyUI queue, and persistent checkpoint/resume support is not yet available.
+The progress display tracks completed, changed and invalid rows. Cancellation does not publish a partial dataset. The current workflow finishes first, then Dataset Manager reserves the worker. Pending workflows remain queued and may be submitted while it runs. Dataset progress is shown only in the modal; no synthetic workflow or history entry is created. Cancellation or failure releases the reservation. Persistent checkpoint/resume support is not yet available.
 
 ## 4. Prepare
 

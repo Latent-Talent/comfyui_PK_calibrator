@@ -14,7 +14,7 @@ export function createProcessPanel(panel, {el, field, request}) {
     el("h3", "Input sets", header);
     const reload = el("button", "Refresh", header);
     const sets = el("div", "", panel);
-    sets.style.cssText = "max-height:160px;overflow:auto;display:grid;gap:5px";
+    sets.className="pk-scroll-list";sets.style.cssText = "max-height:160px;overflow-y:auto;display:grid;gap:5px";
     const file = field(panel, "Optional TXT / JSONL import", "input", "");
     file.type = "file"; file.accept = ".txt,.jsonl";
     const imported = el("p", session.import_text ? "Import retained in session." : "No imported file.", panel);

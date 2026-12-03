@@ -51,11 +51,27 @@ function openCollector() {
     d.className = "pk-prompt-collector";
     const style = el("style", "", d);
     style.textContent = `
-      .pk-prompt-collector{background:var(--comfy-menu-bg,#242424);color:var(--input-text,#eee);border:1px solid var(--border-color,#666);border-radius:10px;width:min(680px,92vw);max-height:88vh;padding:22px;box-sizing:border-box;font:14px system-ui;overflow:auto}
+      .pk-prompt-collector{background:var(--comfy-menu-bg,#242424);color:var(--input-text,#eee);border:1px solid var(--border-color,#666);border-radius:10px;width:min(820px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:88vh;padding:clamp(12px,3vw,22px);box-sizing:border-box;font:14px system-ui;overflow-y:auto;overflow-x:hidden;overflow-wrap:anywhere;scrollbar-gutter:stable;container-type:inline-size}
       .pk-prompt-collector::backdrop{background:rgba(0,0,0,.55)}
       .pk-prompt-collector h2,.pk-prompt-collector h3{margin:0 0 12px}
-      .pk-prompt-collector .pk-head,.pk-prompt-collector .pk-actions{display:flex;justify-content:space-between;align-items:center;gap:8px}
-      .pk-prompt-collector .pk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:12px}
+      .pk-prompt-collector *, .pk-prompt-collector *::before,.pk-prompt-collector *::after{box-sizing:border-box;min-width:0;max-width:100%}
+      .pk-prompt-collector fieldset{min-inline-size:0;margin-inline:0;width:100%}
+      .pk-prompt-collector .pk-head,.pk-prompt-collector .pk-actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+      .pk-prompt-collector .pk-head h2,.pk-prompt-collector .pk-head h3{flex:1 1 160px}
+      .pk-prompt-collector .pk-actions button{flex:1 1 150px;white-space:normal;overflow-wrap:anywhere}
+      .pk-prompt-collector label>span{overflow-wrap:anywhere}
+      .pk-prompt-collector input:not([type=checkbox]):not([type=radio]),.pk-prompt-collector select,.pk-prompt-collector textarea{width:100%;min-inline-size:0;max-inline-size:100%}
+      .pk-prompt-collector input[type=checkbox],.pk-prompt-collector input[type=radio]{flex:none;width:auto}
+      .pk-prompt-collector select{text-overflow:ellipsis}
+      .pk-prompt-collector pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overflow-x:hidden!important}
+      .pk-prompt-collector ul,.pk-prompt-collector .pk-scroll-list{overflow-x:hidden!important}
+      .pk-prompt-collector .pk-set-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+      .pk-prompt-collector .pk-set-row label{min-width:0;overflow-wrap:anywhere}
+      .pk-prompt-collector .pk-set-row .pk-weight{width:76px;max-width:100%}
+      .pk-prompt-collector .pk-filter-row{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.8fr) minmax(0,1.1fr) auto;gap:6px;align-items:center}
+      @container (max-width:520px){.pk-prompt-collector .pk-filter-row{grid-template-columns:minmax(0,1fr) auto}.pk-prompt-collector .pk-filter-row .pk-filter-field,.pk-prompt-collector .pk-filter-row .pk-filter-operator,.pk-prompt-collector .pk-filter-row .pk-filter-value{grid-column:1}.pk-prompt-collector .pk-filter-row .pk-filter-remove{grid-column:2;grid-row:1}}
+      @container (max-width:280px){.pk-prompt-collector .pk-set-row{grid-template-columns:minmax(0,1fr)}}
+      .pk-prompt-collector .pk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:12px}
       .pk-prompt-collector label{display:flex;flex-direction:column;gap:5px}
       .pk-prompt-collector input,.pk-prompt-collector select,.pk-prompt-collector button{font:inherit;color:inherit;background:var(--comfy-input-bg,#343434);border:1px solid var(--border-color,#666);border-radius:5px;padding:8px;min-width:0}
       .pk-prompt-collector button{cursor:pointer}.pk-prompt-collector button:disabled{opacity:.45;cursor:default}
@@ -63,8 +79,8 @@ function openCollector() {
       .pk-prompt-collector progress{width:100%;height:16px}
       .pk-prompt-collector ul{max-height:155px;overflow:auto;margin:8px 0;padding-left:22px}
       .pk-prompt-collector hr{border:0;border-top:1px solid var(--border-color,#666);margin:18px 0}
-      .pk-prompt-collector .pk-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border-color,#666);margin:12px 0 16px;position:sticky;top:-22px;background:var(--comfy-menu-bg,#242424);z-index:2;padding-top:5px}
-      .pk-prompt-collector .pk-tabs button{border:1px solid transparent;border-radius:6px 6px 0 0;background:transparent;padding:10px 18px;margin-bottom:-1px;opacity:.72}
+      .pk-prompt-collector .pk-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border-color,#666);margin:12px 0 16px;position:sticky;top:0;background:var(--comfy-menu-bg,#242424);z-index:2;padding-top:5px}
+      .pk-prompt-collector .pk-tabs button{border:1px solid transparent;border-radius:6px 6px 0 0;background:transparent;flex:1 1 0;padding:10px 4px;white-space:normal;overflow-wrap:anywhere;margin-bottom:-1px;opacity:.72}
       .pk-prompt-collector .pk-tabs button[aria-selected=true]{background:var(--comfy-input-bg,#343434);border-color:var(--border-color,#666);border-bottom:2px solid var(--input-text,#eee);opacity:1;font-weight:600}
       .pk-prompt-collector .pk-tabs button:hover{opacity:1}
       .pk-prompt-collector [hidden]{display:none!important}
@@ -298,7 +314,7 @@ function openCollector() {
             if (!data.sets.length) el("li", "No saved sets yet.", list);
             for (const set of data.sets) {
                 const row = el("li", "", list);
-                row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 0";
+                row.className="pk-set-row"; row.style.padding="5px 0";
                 const label = el("span", set.name + " — " + set.count.toLocaleString() + " prompts", row);
                 label.style.cssText = "min-width:0;overflow-wrap:anywhere";
                 const remove = el("button", "Delete", row);
