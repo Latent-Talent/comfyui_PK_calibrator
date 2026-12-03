@@ -1,9 +1,9 @@
 // Backend-owned benchmark jobs persist independently of the modal.
 const session={dataset:"",model:"",clip:"",vae:"",lora:"",lora_strength:"1",key:"",source:"",source_type:"qwen_image",
     split:"validation",limit:"5",sample_seed:"42",seed:"42",seed_count:"1",width:"768",height:"768",steps:"30",cfg:"4",
-    sampler:"euler",scheduler:"simple",negative:null,run:"",page:0};
+    sampler:"euler",scheduler:"simple",negative:null,run:"",page:0,eval_model:"",eval_type:"qwen_image",eval_questions:"16",auto_eval:false};
 const names={native_original:"Native original",native_enhanced:"Native enhanced",shared_query:"Shared query",baseline_plato:"Current Plato Key"};
-export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
+export function createAnimaBenchmark(panel,{el,field,request,imageURL,apiURL}){
     el("p","Compare native Anima, semantic rewriting and shared T5 queries under identical sampling conditions. Runs use the native ComfyUI queue; the canvas is unchanged.",panel);
     const header=el("div","",panel);header.className="pk-head";
     el("h3","Benchmark settings",header);
@@ -33,6 +33,22 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
     const progress=el("progress","",panel);progress.max=1;progress.value=0;
     const status=el("p","Select models and a prepared semantic dataset.",panel);status.setAttribute("role","status");
     const error=el("p","",panel);error.setAttribute("role","alert");
+    const evalBox=el("fieldset","",panel);el("legend","Automatic vision evaluation",evalBox);
+    el("p","Local vision LLM · same original-prompt checklist for every variant · no manual ranking required.",evalBox);
+    const evalGrid=el("div","",evalBox);evalGrid.className="pk-grid";
+    const evalModel=field(evalGrid,"Vision evaluator","select",session.eval_model,[]);
+    const evalType=field(evalGrid,"Evaluator CLIP type","select",session.eval_type,[]);
+    const evalQuestions=field(evalGrid,"Max visual requirements","input",session.eval_questions);
+    evalQuestions.type="number";evalQuestions.min=4;evalQuestions.max=32;evalQuestions.step=1;
+    const autoLabel=el("label","",evalBox);const autoEval=el("input","",autoLabel);autoEval.type="checkbox";autoEval.checked=session.auto_eval;
+    el("span","Automatically evaluate after generation",autoLabel);
+    const evalActions=el("div","",evalBox);evalActions.className="pk-actions";
+    const evaluate=el("button","Auto-evaluate selected run",evalActions);
+    const evalStop=el("button","Stop evaluation",evalActions);
+    const evalStatus=el("p","Select a full vision-capable Qwen model.",evalBox);evalStatus.setAttribute("role","status");
+    const evalProgress=el("progress","",evalBox);evalProgress.max=1;evalProgress.value=0;
+    for(const [key,input] of [["eval_model",evalModel],["eval_type",evalType],["eval_questions",evalQuestions]])input.onchange=()=>session[key]=input.value;
+    autoEval.onchange=()=>session.auto_eval=autoEval.checked;
     const resultHead=el("div","",panel);resultHead.className="pk-head";
     el("h3","Saved benchmark results",resultHead);
     const runSelect=field(panel,"Benchmark run","select","");
@@ -40,8 +56,10 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
     const previous=el("button","Previous",controls),position=el("span","",controls),next=el("button","Next",controls);
     previous.disabled=next.disabled=true;
     const summary=el("p","",panel);summary.className="pk-word-hint";
+    const autoSummary=el("div","",panel);
+    const exports=el("div","",panel);exports.className="pk-head";
     const results=el("div","",panel);
-    let closed=false,opened=false,loading=false,polling=false,busy=false,ready=false,activeId=null,view=null,timer=null,lastRender="",downloadBusy=false,downloadPolling=false,official={},lastDownloadStatus="";
+    let closed=false,opened=false,loading=false,polling=false,busy=false,ready=false,activeId=null,view=null,timer=null,lastRender="",downloadBusy=false,downloadPolling=false,official={},lastDownloadStatus="",evalJob=null,evalBusy=false,evalPolling=false,evalReport=null,evalReportRun=null,evalRequest=0;
     function fill(select,values,current,optional=false,prefer=null){
         select.replaceChildren();
         if(optional){const o=el("option","None",select);o.value="";}
@@ -55,8 +73,13 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
     function lock(){
         const running=!!activeId;
         for(const i of Object.values(inputs))i.disabled=busy||running;
-        start.disabled=busy||running||downloadBusy||!ready;stop.disabled=busy||!running;
+        const evaluating=evalBusy||["queued","running","stopping"].includes(evalJob?.status);
+        start.disabled=busy||running||downloadBusy||evaluating||!ready;
+        evaluate.disabled=busy||running||downloadBusy||evaluating||!evalModel.value||!view?.results?.some(r=>r.status==="complete");
+        evalStop.disabled=!["queued","running"].includes(evalJob?.status);
+        for(const i of [evalModel,evalType,evalQuestions,autoEval])i.disabled=running||evaluating||busy;stop.disabled=busy||!running;
         download.disabled=busy||running||downloadBusy||Object.keys(official).length===3;
+        download.disabled=download.disabled||evaluating;
         cancelDownload.hidden=!downloadBusy;
         refreshButton.disabled=busy||loading;
     }
@@ -75,6 +98,8 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
                 ["source_type",opts.clip_types,false,"qwen_image"],["sampler",opts.samplers,false,"euler"],["scheduler",opts.schedulers,false,"simple"]]){
                 session[key]=fill(inputs[key],list,session[key],optional,prefer);
             }
+            session.eval_model=fill(evalModel,opts.clips,session.eval_model,true);
+            session.eval_type=fill(evalType,opts.clip_types,session.eval_type,false,"qwen_image");
             if(session.negative===null){session.negative=opts.negative;inputs.negative.value=opts.negative;}
             ready=!!(opts.datasets.length&&opts.models.length&&opts.clips.length&&opts.vaes.length);
             if(!ready)status.textContent="Prepare a semantic-pair dataset and install the native Anima model, CLIP and VAE first.";
@@ -99,7 +124,7 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
         const s=await request("/anima-benchmark/load",{id});
         if(closed||runSelect.value!==id)return;
         if(view?.id!==s.id)session.page=0;
-        view=s;render();
+        view=s;render();lock();void loadEvaluation(id);
     }
     function render(){
         if(!view)return;
@@ -115,7 +140,25 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
         }
         summary.textContent=Object.entries(totals).map(([k,t])=>names[k]+": adherence "+(t.an?(t.a/t.an).toFixed(2)+" ("+t.an+")":"—")+", quality "+(t.qn?(t.q/t.qn).toFixed(2)+" ("+t.qn+")":"—")).join(" · ");
         // Polls must not reset scroll or rating selectors for unchanged rows.
-        const key=JSON.stringify([view.id,session.page,row]);
+        const report=evalReportRun===view.id?evalReport:null;
+        autoSummary.replaceChildren();exports.replaceChildren();
+        if(report?.summary?.matched){
+            el("h4","Automatic evaluation · "+report.summary.matched+" matched comparisons",autoSummary);
+            const table=el("table","",autoSummary);table.className="pk-anima-eval-table";
+            const head=el("tr","",table);
+            for(const label of ["Variant","Adherence","Coverage","Quality","Win share"])el("th",label,head);
+            for(const [v,m] of Object.entries(report.summary.variants)){
+                const tr=el("tr","",table);
+                for(const value of [names[v]||v,m.adherence.toFixed(1)+"%",m.coverage.toFixed(1)+"%",m.quality.toFixed(2)+"/5",m.win_rate.toFixed(1)+"%"])el("td",value,tr);
+            }
+            el("small","Unknown answers earn no adherence credit; coverage reports certainty. Tied wins split credit. Quality is a VLM estimate.",autoSummary);
+        }
+        if(report?.config){
+            el("small","Evaluator: "+report.config.model,exports);
+            for(const fmt of ["json","csv"]){const a=el("a","Export "+fmt.toUpperCase(),exports);a.href=apiURL("/anima-benchmark/evaluation/export/"+view.id+"/"+fmt);a.download="anima-"+view.id+"."+fmt;}
+        }
+        const entries=report?.entries||{};
+        const key=JSON.stringify([view.id,session.page,row,row?Object.keys(row.images).map(v=>entries[row.index+":"+v]):null]);
         if(key===lastRender)return;
         lastRender=key;results.replaceChildren();
         if(!row)return;
@@ -132,11 +175,24 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
             if(!ref){el("p","No image saved.",card);continue;}
             const link=el("a","",card);link.href=imageURL(ref);link.target="_blank";link.rel="noopener noreferrer";
             const img=el("img","",link);img.src=link.href;img.alt=label+" comparison image";img.loading="lazy";
+            const auto=entries[row.index+":"+variant];
+            if(auto?.status==="complete"){
+                const m=auto.metrics;
+                el("strong","Adherence "+m.adherence.toFixed(1)+"% · Quality "+m.quality+"/5",card);
+                el("small",m.yes+" yes · "+m.no+" no · "+m.unknown+" unknown",card);
+                const details=el("details","",card);el("summary","Visual requirement results",details);
+                for(const [i,req] of auto.requirements.entries()){
+                    const answer=auto.judgment.answers[i];
+                    el("p",answer.answer.toUpperCase()+" · "+req.question+" — "+answer.evidence,details);
+                }
+                el("small","Quality: "+auto.judgment.quality_reason,details);
+            }else if(auto?.status==="error")el("p","Evaluation failed: "+auto.error,card);
+            const manual=el("details","",card);el("summary","Optional manual rating",manual);
             const rating=row.scores?.[variant]||{};
-            const a=field(card,"Prompt adherence","select",String(rating.adherence||0),["0","1","2","3","4","5"]);
-            const q=field(card,"Image quality","select",String(rating.quality||0),["0","1","2","3","4","5"]);
+            const a=field(manual,"Prompt adherence","select",String(rating.adherence||0),["0","1","2","3","4","5"]);
+            const q=field(manual,"Image quality","select",String(rating.quality||0),["0","1","2","3","4","5"]);
             a.options[0].textContent=q.options[0].textContent="Unrated";
-            const save=el("button","Save scores",card);
+            const save=el("button","Save scores",manual);
             save.onclick=async()=>{
                 const id=view.id;save.disabled=true;
                 try{
@@ -167,10 +223,13 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
         }catch(e){if(!closed)error.textContent=e.message;}
         finally{polling=false;}
     }
+    function evaluatorConfig(){return {model:evalModel.value,clip_type:evalType.value,device:"default",max_questions:Number(evalQuestions.value),max_tokens:2048};}
     start.onclick=async()=>{
-        if(busy||activeId||downloadBusy||!ready)return;
+        if(busy||activeId||downloadBusy||evalBusy||["queued","running","stopping"].includes(evalJob?.status)||!ready)return;
         if(!Object.keys(numeric).every(k=>inputs[k].value!==""&&inputs[k].checkValidity())){error.textContent="Check numeric settings.";return;}
         const data=Object.fromEntries(Object.entries(inputs).map(([k,i])=>[k,k in numeric?Number(i.value):i.value]));
+        if(autoEval.checked&&(!evalModel.value||!evalQuestions.checkValidity())){error.textContent="Select a vision evaluator and valid checklist size.";return;}
+        data.auto_evaluate=autoEval.checked;data.evaluation=evaluatorConfig();
         if(!confirm("Run up to "+(data.limit*data.seed_count*(data.key?4:3))+" images through ComfyUI's backend queue?"))return;
         busy=true;error.textContent="";lock();
         try{
@@ -213,7 +272,41 @@ export function createAnimaBenchmark(panel,{el,field,request,imageURL}){
         finally{lock();void pollDownload();}
     };
     cancelDownload.onclick=async()=>{try{await request("/anima-benchmark/download/cancel",{});}catch(e){downloadStatus.textContent=e.message;}};
-    refreshButton.onclick=()=>{void refresh();void pollDownload();};
-    timer=setInterval(()=>{void poll();void pollDownload();},1500);
+    async function loadEvaluation(id){
+        const revision=++evalRequest;
+        try{
+            const report=await request("/anima-benchmark/evaluation/report",{id});
+            if(!closed&&revision===evalRequest&&view?.id===id){evalReport=report;evalReportRun=id;render();}
+        }catch(e){if(!closed&&revision===evalRequest)evalStatus.textContent=e.message;}
+    }
+    async function pollEvaluation(){
+        if(closed||!opened||evalPolling)return;
+        evalPolling=true;
+        try{
+            const s=await request("/anima-benchmark/evaluation/status");if(closed)return;
+            const before=evalJob;evalJob=s;
+            if(s.id){
+                evalStatus.textContent=s.status+" · "+s.done+"/"+s.total+" images · "+s.message+(s.failed?" · "+s.failed+" failed":"");
+                evalProgress.max=Math.max(1,s.total);evalProgress.value=s.done;
+                if(view?.id===s.run_id&&(before?.id!==s.id||before?.done!==s.done||before?.status!==s.status))await loadEvaluation(s.run_id);
+            }
+        }catch(e){if(!closed)evalStatus.textContent=e.message;}
+        finally{evalPolling=false;lock();}
+    }
+    evaluate.onclick=async()=>{
+        if(!view||!evalModel.value||!evalQuestions.checkValidity())return;
+        evalBusy=true;lock();
+        try{evalJob=await request("/anima-benchmark/evaluation/start",{id:view.id,config:evaluatorConfig()});}
+        catch(e){evalStatus.textContent=e.message;}
+        finally{evalBusy=false;lock();void pollEvaluation();}
+    };
+    evalStop.onclick=async()=>{
+        try{evalJob=await request("/anima-benchmark/evaluation/stop",{id:evalJob.id});}
+        catch(e){evalStatus.textContent=e.message;}
+        finally{lock();void pollEvaluation();}
+    };
+    evalModel.addEventListener("change",lock);
+    refreshButton.onclick=()=>{void refresh();void pollDownload();void pollEvaluation();};
+    timer=setInterval(()=>{void poll();void pollDownload();void pollEvaluation();},1500);
     return {refresh,close(){closed=true;clearInterval(timer);}};
 }

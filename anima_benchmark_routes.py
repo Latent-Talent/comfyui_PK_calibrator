@@ -211,6 +211,13 @@ async def run(state,pairs):
         state["prompt_id"]=None
         try:persist(state)
         except OSError:log.exception("Could not save benchmark results")
+    if state["status"]=="complete" and cfg.get("auto_evaluation"):
+        try:
+            from .anima_evaluation_routes import submit
+            submit(state,cfg["auto_evaluation"])
+        except Exception as exc:
+            state["message"]="Generation complete; automatic evaluation could not start: "+str(exc)[:500]
+            persist(state)
 
 
 @routes.get("/pk_calibrator/anima-benchmark/options")
@@ -252,7 +259,11 @@ async def start(request):
         try:
             from .rewrite_jobs import reservation
             if reservation is not None and reservation.busy():raise ValueError("Another Dataset Manager GPU job is active.")
-            cfg,pairs=await asyncio.to_thread(config,await request.json())
+            raw=await request.json()
+            cfg,pairs=await asyncio.to_thread(config,raw)
+            if raw.get("auto_evaluate") is True:
+                from .anima_evaluation_routes import validate_config
+                cfg["auto_evaluation"]=await asyncio.to_thread(validate_config,raw.get("evaluation"))
             if reservation is not None and reservation.busy():raise ValueError("Another Dataset Manager GPU job is active.")
             state=dict(id=uuid.uuid4().hex,created=time.strftime("%Y-%m-%d %H:%M:%S UTC",time.gmtime()),config=cfg,
                        status="queued",message="Starting benchmark…",done=0,total=len(pairs)*cfg["seed_count"],

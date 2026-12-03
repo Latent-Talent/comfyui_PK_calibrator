@@ -4,7 +4,7 @@ import { createProcessPanel } from "./prompt_processor.js?v=anima1";
 import { createPreparePanel } from "./prompt_prepare.js?v=anima1";
 import { createReview } from "./prompt_review.js?v=2";
 import { createCalibrate } from "./prompt_calibrate.js";
-import {createAnimaBenchmark} from "./anima_benchmark.js?v=2";
+import {createAnimaBenchmark} from "./anima_benchmark.js?v=3";
 import { help, tip, fieldTip } from "./setting_help.js";
 import {installModalInteraction} from "./modal_interaction.js";
 import {createUpdater} from "./extension_updater.js?v=3";
@@ -256,6 +256,8 @@ function openCollector() {
       .pk-prompt-collector button.pk-rewrite-stop:not(:disabled):hover{background:transparent;border-color:var(--pk-error);color:var(--pk-error)}
       .pk-prompt-collector .pk-anima-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px}
       .pk-prompt-collector .pk-anima-result{border:1px solid var(--pk-border);border-radius:6px;padding:8px;display:grid;align-content:start;gap:5px}
+      .pk-prompt-collector .pk-anima-eval-table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}
+      .pk-prompt-collector .pk-anima-eval-table :is(th,td){border-bottom:1px solid var(--pk-border);padding:5px;text-align:left;overflow-wrap:anywhere}
       .pk-prompt-collector .pk-anima-result img{display:block;width:100%;height:auto;object-fit:contain;border-radius:4px}
       .pk-prompt-collector [hidden]{display:none!important}
     `;
@@ -301,7 +303,7 @@ function openCollector() {
     const preparer=createPreparePanel(panels.prepare,{el,field,request});
     const reviewer=createReview(panels.review,{el,field,request});
     const calibrator=createCalibrate(panels.calibrate,{el,field,request,toolbar:calibrationToolbar});
-    const benchmark=createAnimaBenchmark(panels.benchmark,{el,field,request,imageURL:ref=>api.apiURL("/view?"+new URLSearchParams(ref))});
+    const benchmark=createAnimaBenchmark(panels.benchmark,{el,field,request,imageURL:ref=>api.apiURL("/view?"+new URLSearchParams(ref)),apiURL:path=>api.apiURL(root+path)});
     tip(buttons.benchmark,"Generate fixed-seed Anima teacher comparisons in the native queue and review results.");
     tip(buttons.calibrate,"Fit and export Plato Keys without a workflow node.");
     tip(buttons.review,"Browse saved prompts, including incomplete rewrite results, without editing them.");
