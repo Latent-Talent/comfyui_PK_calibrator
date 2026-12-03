@@ -219,7 +219,12 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
                     if progress > last:
                         if bar: bar.update_absolute(progress, 100)
                         last = progress
-                    if on_event: on_event(progress=last,line=line.rstrip())
+                    if on_event:
+                        extra={}
+                        if line.startswith("[performance] {"):
+                            try:extra["performance"]=json.loads(line[len("[performance] "):])
+                            except ValueError:pass
+                        on_event(progress=last,line=line.rstrip(),**extra)
                 while proc.poll() is None:
                     mm.throw_exception_if_processing_interrupted()
                     try:

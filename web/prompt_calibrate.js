@@ -147,7 +147,7 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
         tp.value=progress.value=s.progress||0;
         const tail=(s.lines||[]).join("\n");
         if(lines.textContent!==tail){const atEnd=lines.scrollHeight-lines.scrollTop-lines.clientHeight<30;lines.textContent=tail;if(atEnd)lines.scrollTop=lines.scrollHeight;}
-        const signature=JSON.stringify([s.id,s.log_path,s.key_path,s.key_files,s.report]);
+        const signature=JSON.stringify([s.id,s.log_path,s.key_path,s.key_files,s.report,s.performance]);
         if(signature===outputSignature)return;
         outputSignature=signature;output.replaceChildren();
         if(s.log_path)el("p","Log: "+s.log_path,output);
@@ -158,6 +158,12 @@ export function createCalibrate(panel,{el,field,request,toolbar}){
                 const copy=el("button","Copy path",row);copy.onclick=async()=>{try{await navigator.clipboard.writeText(path);copy.textContent="Copied";}catch{copy.textContent="Copy unavailable";}};
             }
             const metrics=el("details","",output);el("summary","Calibration metrics",metrics);el("pre",s.report||"",metrics);
+            if(s.performance){
+                const perf=el("details","",output);el("summary","Performance breakdown",perf);
+                el("p","Elapsed: "+s.performance.elapsed_seconds+" seconds. Nested timings overlap.",perf);
+                for(const [stage,seconds] of Object.entries(s.performance.seconds||{}))el("p",stage.replaceAll("_"," ")+": "+seconds+" s",perf);
+                el("pre",JSON.stringify(s.performance.notes||{},null,2),perf);
+            }
         }
     }
     async function poll(){if(closed||polling||starting||cancelling)return;polling=true;const v=epoch;

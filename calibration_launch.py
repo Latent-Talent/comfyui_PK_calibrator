@@ -51,7 +51,8 @@ def main():
     else:result=upstream.main(base_args)
     report=timings.report()
     path=Path(parsed.out_dir)/f"{parsed.prefix}_performance.json"
-    path.write_text(json.dumps(report,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+    try:path.write_text(json.dumps(report,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+    except OSError as exc:print("[performance] Could not write optional timing file: "+str(exc),flush=True)
     print("[performance] "+json.dumps(report,allow_nan=False),flush=True)
     return result
 

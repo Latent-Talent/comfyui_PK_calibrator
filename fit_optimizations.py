@@ -6,10 +6,12 @@ import tempfile
 import time
 from collections import defaultdict
 import torch
-from plato_keys import math as pm
+import importlib
+pm=importlib.import_module("plato_keys.math")
 
 _EPS=getattr(pm,"_EPS",1e-12)
 REFERENCE_FINGERPRINTS={"fit_ridge":1822421982,"fit_procrustes":2163793006}
+EXPORT_FINGERPRINT=3457807630
 
 
 def fingerprint(fn):
@@ -151,7 +153,11 @@ def install(upstream,methods,timings):
     original_ridge=upstream.fit_ridge
     original_proc=upstream.fit_procrustes
     selective="methods" in inspect.signature(original_export).parameters
-    compatible=original_ridge is pm.fit_ridge and original_proc is pm.fit_procrustes
+    try:
+        compatible=(original_ridge is pm.fit_ridge and original_proc is pm.fit_procrustes
+                    and fingerprint(original_export)==EXPORT_FINGERPRINT)
+    except (OSError,TypeError):
+        compatible=False
     shared,reason=parity_check() if len(methods)==4 and selective and compatible else (False,"original solver path")
     timings.notes.update(requested_methods=list(methods),shared_solutions=shared,shared_solution_check=reason,selective_export=selective)
     print("[fit] "+("Shared FP64 solutions enabled." if shared else "Using original solvers: "+reason),flush=True)
@@ -185,8 +191,9 @@ def install(upstream,methods,timings):
                 try:
                     torch.save({"weight":k.weight},path)
                     saved[(family,id(st))]=(path,{n:v for n,v in vars(k).items() if n!="weight"})
-                except (OSError,RuntimeError,ValueError) as exc:
-                    path.unlink(missing_ok=True)
+                except (OSError,RuntimeError,ValueError):
+                    try:path.unlink(missing_ok=True)
+                    except OSError:pass
                     print("[fit] Scratch write failed; normalized variant will use reference solver.",flush=True)
             def take(family,st):
                 item=saved.pop((family,id(st)),None)
@@ -197,7 +204,9 @@ def install(upstream,methods,timings):
                 except (OSError,RuntimeError,ValueError,KeyError):
                     print("[fit] Scratch read failed; using reference solver.",flush=True)
                     return None
-                finally:path.unlink(missing_ok=True)
+                finally:
+                    try:path.unlink(missing_ok=True)
+                    except OSError:pass
             def solve(family,st,a,kw):
                 norm=kw.get("match_variance",False) if family=="ridge" else kw.get("scale_mode")=="variance"
                 name=family+("_norm" if norm else "")
@@ -208,7 +217,9 @@ def install(upstream,methods,timings):
                     if shared and valid:
                         if norm:
                             hit=take(family,st)
-                            if hit is not None:return hit
+                            if hit is not None:
+                                timings.calls[family+"_shared_reuse"]+=1
+                                return hit
                         else:
                             pair_fn=ridge_pair if family=="ridge" else procrustes_pair
                             pair_kw={"val_x":kw.get("val_x"),"val_y":kw.get("val_y")} if family=="ridge" else {}
