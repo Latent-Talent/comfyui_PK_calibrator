@@ -94,5 +94,36 @@ class H3Tests(unittest.TestCase):
                 h3.finalize(tensor, {}, length)
 
 
+    def test_alignment_checks_decoded_prefixes(self):
+        class HF:
+            def __init__(self, vocab):
+                self.vocab = vocab
+            def decode(self, ids, **kwargs):
+                return "".join(self.vocab[i] for i in ids)
+            def convert_ids_to_tokens(self, ids):
+                return [self.vocab[i] for i in ids]
+        a, b = HF({1: "a", 2: "b"}), HF({3: "ab", 4: "xx"})
+        align = lambda *args, **kwargs: ([0,1], [0,0], [True,True])
+        self.assertEqual(h3.alignment(a,b,[1,2],[3],align), ([1],[0],[True]))
+        self.assertEqual(h3.alignment(a,b,[1],[4],align,empty=True), ([0],[0],[False]))
+        with self.assertRaises(ValueError):
+            h3.alignment(a,b,[1,2],[4],align)
+        with self.assertRaises(ValueError):
+            h3.alignment(a,b,[1,2],[3],align,empty=True)
+
+    def test_native_conditioning_checks(self):
+        z = torch.zeros(1,2,5120)
+        meta = {"minimax_token_tags": torch.ones(2,dtype=torch.long)}
+        self.assertIs(h3.check_native_conditioning([[z,meta]],2,target=True),z)
+        with self.assertRaises(ValueError):
+            h3.check_native_conditioning([[z,{}]],2,target=True)
+        with self.assertRaises(ValueError):
+            h3.check_native_conditioning([[z,{"minimax_token_tags":torch.zeros(2,dtype=torch.long)}]],2,target=True)
+        with self.assertRaises(ValueError):
+            h3.check_native_conditioning([[z,meta]],3)
+        with self.assertRaises(ValueError):
+            h3.check_native_conditioning([[z,meta],[z,meta]],2)
+
+
 if __name__ == "__main__":
     unittest.main()
