@@ -471,7 +471,9 @@ class AnimaBenchmarkModel(io.ComfyNode):
         return io.NodeOutput(model)
 
 
-NODES = [AnimaBenchmarkModel, PKDirectPatchCLIP, PlatoKeyLoad, PlatoKeyCompose, PlatoKeyPatchCLIP, PlatoKeyEncode, PlatoKeyApply, PlatoKeyCompare, AnimaSemanticTeacher]
+from ..prompt_set_node import LoadPromptSet
+
+NODES = [LoadPromptSet, AnimaBenchmarkModel, PKDirectPatchCLIP, PlatoKeyLoad, PlatoKeyCompose, PlatoKeyPatchCLIP, PlatoKeyEncode, PlatoKeyApply, PlatoKeyCompare, AnimaSemanticTeacher]
 
 
 class PlatoKeysExtension(ComfyExtension):
