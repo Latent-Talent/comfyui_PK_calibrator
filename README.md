@@ -47,6 +47,17 @@ Restart ComfyUI and refresh the browser.
 
 For an initial Qwen3.8-27B → Krea 2 calibration, a starting configuration is source CLIP type qwen_image, architecture krea2, target CLIP type auto, method ridge and automatic layer selection. Confirm your checkpoint is supported by your installed ComfyUI. Without a prepared dataset, use quick test before increasing the quality profile. With a prepared dataset, its saved size overrides the quality profile.
 
+
+### Load Prompt Set workflow node
+
+Add **Load Prompt Set (PK Calibrator)** from text/PK Calibrator and connect its prompt output to a text encoder or another STRING input. Choose a saved set; refresh the dropdown after collecting, processing or preparing a new set. Incomplete rewrite sets must be resumed or finalized first.
+
+- Position is a zero-based queue counter (0 starts the selected range). The native control-after-generate widget defaults to increment and also supports fixed, decrement and randomize. Reverse order with increment starts at the last prompt; reset position to 0 to restart.
+- Order: forward, reverse, shuffle (seeded permutation repeated each cycle), random (seeded independent draws, repeats allowed), or ping-pong (forward/backward without repeating endpoints).
+- Start and end are inclusive, one-based stored indices. End 0 means the last prompt. Wrap repeats; hold stays at the last position of the selected traversal (for ping-pong, the end of its forward/backward period). Stride defaults to 1; higher values may skip prompts. Seed controls shuffle/random only.
+- Outputs: prompt, one-based stored index, total set size, active range count and set name. The node reads one prompt from SQLite and does not export or modify the dataset.
+- Queue position is captured in each submitted workflow, not incremented on the server. API callers must supply the desired position for each request. Queued jobs resolve the saved set at execution time; deleting/replacing it can change results or cause a clear error.
+
 ## Documentation
 
 - [Dataset Manager user guide](docs/dataset-manager.md): Collect, Process, LLM modification, metadata filters, selection, Prepare, settings and worked examples.
