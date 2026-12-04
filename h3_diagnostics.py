@@ -100,6 +100,10 @@ def main(argv=None):
                     row["mapped_shape"] = list(mapped.shape)
                     row["scheduled_dictionary_parity"] = parity
                     row["mapped_vs_native"] = metrics(mapped[0, si], target[0, ti])
+                    row["native_first_token"] = metrics(mapped[0,:1], target[0,:1])
+                    content = h3.content_alignment(si,ti,[True]*len(si)) if prompt else []
+                    if content:
+                        row["content_only"] = metrics(mapped[0,[r[0] for r in content]],target[0,[r[1] for r in content]])
                 report["rows"].append(row)
                 print(f"[H3 diagnostic] target {i+1}/{len(prompts)}: " + json.dumps({k:v for k,v in row.items() if k!="prompt"}, allow_nan=False), flush=True)
         finally:
@@ -109,6 +113,9 @@ def main(argv=None):
     if key is not None:
         ordinary = [r["mapped_vs_native"] for r in report["rows"] if r["prompt"]]
         report["mean_prompt_metrics"] = {name: sum(row[name] for row in ordinary)/len(ordinary) for name in ordinary[0]}
+        content = [r["content_only"] for r in report["rows"] if "content_only" in r]
+        if content:
+            report["mean_content_metrics"] = {name:sum(row[name] for row in content)/len(content) for name in content[0]}
     Path(args.output).write_text(json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False)+"\n", encoding="utf-8")
     print("Report: " + args.output)
     return 0
