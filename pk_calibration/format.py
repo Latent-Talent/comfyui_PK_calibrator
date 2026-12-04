@@ -209,6 +209,8 @@ class PlatoKey:
     pooled_mu_x: torch.Tensor | None = None  # [d_pooled_source]
     pooled_mu_y: torch.Tensor | None = None  # [d_pooled_target]
     target_prefix: torch.Tensor | None = None  # [P, d_target] exact target attention-sink prefix (e.g. MOSS 3-tok)
+    h3_sink: torch.Tensor | None = None  # native first-token mean, [5120]
+    h3_empty: torch.Tensor | None = None  # exact native empty conditioning, [5120]
     target_suffix: torch.Tensor | None = None  # [T, d_target] exact target turn-closing suffix (e.g. MOSS 7-tok)
 
     def __post_init__(self) -> None:
@@ -240,6 +242,10 @@ class PlatoKey:
             pt, ps = self.pooled_weight.shape
             if self.pooled_mu_x.shape != (ps,) or self.pooled_mu_y.shape != (pt,):
                 raise ValueError("pooled_mu_x / pooled_mu_y shapes do not match pooled_weight")
+        for name in ("h3_sink", "h3_empty"):
+            value = getattr(self, name)
+            if value is not None and (value.shape != (d_target,) or not bool(torch.isfinite(value).all())):
+                raise ValueError(f"Invalid {name} vector.")
         self.meta.num_layers = n_layers
         self.meta.d_source = d_source
         self.meta.d_target = d_target
@@ -342,6 +348,10 @@ def save_key(
     if key.target_suffix is not None:
         tensors["target_suffix"] = key.target_suffix.detach().to(device="cpu", dtype=torch.float32).contiguous()
 
+    for name in ("h3_sink", "h3_empty"):
+        value = getattr(key, name)
+        if value is not None:
+            tensors[name] = value.detach().to(device="cpu", dtype=torch.float32).contiguous()
     save_file(tensors, str(out_path), metadata=key.meta.to_header())
     return out_path
 
@@ -392,6 +402,8 @@ def load_key(path: str | os.PathLike[str]) -> PlatoKey:
         pooled_mu_y=tensors.get("pooled_mu_y"),
         target_prefix=tensors.get("target_prefix"),
         target_suffix=tensors.get("target_suffix"),
+        h3_sink=tensors.get("h3_sink"),
+        h3_empty=tensors.get("h3_empty"),
     )
 
 
