@@ -202,3 +202,28 @@ async def cancel(request):
         if state["status"] == "running":
             state.update(status="cancelled", message="Cancelled; no set published.")
     return web.json_response(dict(state))
+
+
+@routes.post("/pk_calibrator/prompt_set/preview")
+async def prompt_set_preview(request):
+    """Resolve the workflow node's current selection without modifying the library."""
+    from .prompt_cycle import load_prompt, preview_token
+    try:
+        data = await request.json()
+        if not isinstance(data, dict):
+            raise ValueError("Invalid prompt preview request.")
+        name = data.get("prompt_set")
+        position, start, end, seed, stride = (data.get(k) for k in ("position", "start", "end", "seed", "stride"))
+        if not isinstance(name, str) or any(type(v) is not int for v in (position, start, end, seed, stride)):
+            raise ValueError("Invalid prompt selection.")
+        if not (0 <= position <= 2147483647 and 1 <= start <= 50000 and 0 <= end <= 50000
+                and 0 <= seed <= 2147483647 and 1 <= stride <= 50000):
+            raise ValueError("Prompt selection is out of range.")
+        order, boundary = data.get("order"), data.get("boundary")
+        args = (position, order, start, end, seed, boundary, stride)
+        result = await asyncio.to_thread(load_prompt, library(), name, *args)
+        return web.json_response(dict(prompt=result[0], index=result[1], total=result[2],
+                                      range_count=result[3], token=preview_token(result, *args)),
+                                 headers={"Cache-Control": "no-store"})
+    except (ValueError, TypeError, OSError) as exc:
+        return web.json_response({"error": str(exc)}, status=400, headers={"Cache-Control": "no-store"})
