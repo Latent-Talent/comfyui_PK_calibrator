@@ -125,5 +125,45 @@ class H3Tests(unittest.TestCase):
             h3.check_native_conditioning([[z,meta],[z,meta]],2)
 
 
+    def test_native_anchors_and_content_projection(self):
+        from pk_calibration.format import PlatoKey, PlatoKeyMeta, save_key, load_key
+        from pk_calibration.apply import apply_conditioning
+        import tempfile
+        from pathlib import Path
+        sink = torch.full((5120,), 200.)
+        empty = torch.full((5120,), 123.)
+        key = PlatoKey(torch.ones(5120,2), torch.zeros(2), torch.zeros(5120),
+                       meta=PlatoKeyMeta(target_preset="minimax_h3"),
+                       h3_sink=sink, h3_empty=empty)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"h3.safetensors"
+            save_key(key,path)
+            key = load_key(path)
+            self.assertTrue(torch.equal(key.h3_sink,sink))
+            self.assertTrue(torch.equal(key.h3_empty,empty))
+        x = torch.tensor([[[10000.,10000.],[1.,2.]]])
+        cond = apply_conditioning([[x,{}]],key,h3_text_length=2)[0]
+        self.assertTrue(torch.equal(cond[0][0,0],sink))
+        self.assertTrue(torch.equal(cond[0][0,1],torch.full((5120,),3.)))
+        self.assertEqual(cond[1]["minimax_token_tags"].tolist(),[1,1])
+        one = apply_conditioning([[x[:,:1],{}]],key,h3_text_length=1,h3_empty=True)[0][0]
+        self.assertTrue(torch.equal(one[0,0],empty))
+        one = apply_conditioning([[x[:,:1],{}]],key,h3_text_length=1)[0][0]
+        self.assertTrue(torch.equal(one[0,0],sink))
+        key.h3_sink = None
+        with self.assertRaises(ValueError):
+            apply_conditioning([[x,{}]],key,h3_text_length=2)
+
+    def test_sink_statistics(self):
+        sink = torch.full((5120,),200.)
+        v, metrics = h3.measure_sink([sink,sink+0.1],[sink-0.1])
+        self.assertTrue(torch.allclose(v,sink+0.05))
+        self.assertGreater(metrics["sink_validation_min_cosine"],0.999)
+        with self.assertRaises(ValueError):
+            h3.measure_sink([sink],[-sink])
+        self.assertEqual(h3.content_alignment([0,1,2],[0,1,2],[True,True,True]),
+                         [(1,1,True),(2,2,True)])
+
+
 if __name__ == "__main__":
     unittest.main()
