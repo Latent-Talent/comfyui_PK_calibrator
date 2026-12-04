@@ -65,13 +65,6 @@ export function createReview(panel,{el,field,request}){
         const inputs={sets:[...session.sets],query:query.value,order:order.value,
             page_size:Number(size.value),...scope.settings()};
         const body=el("div","",dialog);body.className="pk-review-lightbox-body";
-        const head=el("div","",body);head.className="pk-review-lightbox-head";
-        const back=el("button","Previous",head);
-        const dismiss=el("button","Close",head);dismiss.autofocus=true;
-        const forward=el("button","Next",head);
-        back.setAttribute("aria-label","Previous reference image");
-        forward.setAttribute("aria-label","Next reference image");
-        dismiss.onclick=()=>closeImage();
         const navigation=el("p","",body);navigation.className="pk-review-lightbox-status";
         navigation.setAttribute("role","status");
         const message=el("p","",body);message.className="pk-review-lightbox-status";message.setAttribute("role","status");
@@ -80,6 +73,13 @@ export function createReview(panel,{el,field,request}){
         el("strong","Saved prompt",prompt);
         const text=el("p","",prompt);text.className="pk-review-text";
         el("p","The saved prompt may differ from the original image after rewriting or cleanup.",prompt).className="pk-review-lightbox-note";
+        const footer=el("div","",body);footer.className="pk-review-lightbox-controls";
+        const back=el("button","Previous",footer);
+        const dismiss=el("button","Close",footer);dismiss.autofocus=true;
+        const forward=el("button","Next",footer);
+        back.setAttribute("aria-label","Previous reference image");
+        forward.setAttribute("aria-label","Next reference image");
+        dismiss.onclick=()=>closeImage();
         function buttons(){
             back.disabled=current.navigating||current.exhausted.has(-1)||!canFindImage(current.data,current.index,-1);
             forward.disabled=current.navigating||current.exhausted.has(1)||!canFindImage(current.data,current.index,1);
@@ -89,10 +89,10 @@ export function createReview(panel,{el,field,request}){
             const valid=()=>alive()&&current.revision===revision;
             const row=current.data.rows[current.index],id=row.civitai_image_id;
             navigation.textContent="Prompt "+((current.data.page-1)*inputs.page_size+current.index+1)+" of "+current.data.matched+" · "+row.metadata.input_set;
-            text.textContent=row.prompt;text.scrollTop=0;
+            text.textContent=row.prompt;prompt.scrollTop=0;
             media.replaceChildren();
             message.hidden=false;message.textContent="Looking up original Civitai image…";
-            dialog.scrollTop=0;buttons();
+            buttons();
             try{
                 const info=await request("/review/image",{dataset:row.metadata.input_set,image_id:id});
                 if(!valid())return;
