@@ -37,6 +37,9 @@ def main():
             if n!=parsed.val_prompts:raise ValueError("Prepared validation count differs from requested count.")
             return values,label
         engine.gather_calibration_prompts=gather
+    elif parsed.preset=="minimax_h3":
+        from pk_calibration.h3_prompt_corpus import gather_h3_prompts
+        engine.gather_calibration_prompts=partial(gather_h3_prompts,mix=cfg.mix_prompts)
     elif cfg.mix_prompts:
         engine.gather_calibration_prompts=partial(mix_prompts,prompt_corpus)
     methods=METHODS if cfg.selected_method=="all" else ("ridge",) if cfg.selected_method=="ridge_lora" else (cfg.selected_method,)
