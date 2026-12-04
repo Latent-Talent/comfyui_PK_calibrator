@@ -4,7 +4,7 @@ import json
 
 from comfy_api.latest import io
 from .prompt_collector import library, set_names
-from .prompt_cycle import ORDERS, BOUNDARIES, load_prompt
+from .prompt_cycle import ORDERS, BOUNDARIES, load_prompt, apply_preview
 
 
 class LoadPromptSet(io.ComfyNode):
@@ -35,6 +35,10 @@ class LoadPromptSet(io.ComfyNode):
                     tooltip="Positions advanced per counter increment. Values above 1 may skip prompts."),
                 io.Int.Input("seed", default=42, min=0, max=2147483647, advanced=True,
                     tooltip="Stable shuffle order or reproducible random draws."),
+                io.String.Input("prompt_preview", default="", multiline=True, dynamic_prompts=False,
+                    socketless=True, optional=True, tooltip="Edit the currently selected prompt for this workflow only. Cycling loads the next saved prompt."),
+                io.String.Input("edit_token", default="", socketless=True, optional=True, advanced=True,
+                    tooltip="Automatically managed selection token. Do not edit manually."),
             ],
             outputs=[
                 io.String.Output(display_name="prompt"),
@@ -53,15 +57,17 @@ class LoadPromptSet(io.ComfyNode):
         return True
 
     @classmethod
-    def fingerprint_inputs(cls, prompt_set, position, order, start, end, boundary, stride, seed):
+    def fingerprint_inputs(cls, prompt_set, position, order, start, end, boundary, stride, seed, prompt_preview='', edit_token=''):
         try:
             result = load_prompt(library(), prompt_set, position, order, start, end, seed, boundary, stride)
+            result = apply_preview(result, prompt_preview, edit_token, position, order, start, end, seed, boundary, stride)
             return hashlib.sha256(json.dumps(result, ensure_ascii=True).encode("utf-8")).hexdigest()
         except (ValueError, OSError):
             # Let execute report the actual error; never reuse stale cached output.
             return float("nan")
 
     @classmethod
-    def execute(cls, prompt_set, position, order, start, end, boundary, stride, seed):
-        return io.NodeOutput(*load_prompt(library(), prompt_set, position, order,
-                                          start, end, seed, boundary, stride))
+    def execute(cls, prompt_set, position, order, start, end, boundary, stride, seed, prompt_preview='', edit_token=''):
+        result = load_prompt(library(), prompt_set, position, order, start, end, seed, boundary, stride)
+        return io.NodeOutput(*apply_preview(result, prompt_preview, edit_token, position, order,
+                                             start, end, seed, boundary, stride))
