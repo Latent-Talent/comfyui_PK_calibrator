@@ -142,7 +142,7 @@ Select FLUX.3 (text only), a plain native Qwen-family source (such as Qwen3.5 wi
 
 ### MiniMax H3 Video (experimental, text only; h3-test branch)
 
-This preset targets the native 50-layer Qwen3-VL-32B encoder for MiniMax H3 video, not p-H3-Image, MiniMax Music or reference-conditioned generation. It uses raw prompt text (no chat template, prompt weights, vision tokens or automatic prefix/suffix), the source's final transformer block before final normalization (stored as layer -1), and the native unnormalized 5120-dimensional last target state. Both empty and ordinary prompts are included; exact token sequences or common UTF-8 byte boundaries are aligned. No source/target models are trained.
+This preset targets the native 50-layer Qwen3-VL-32B encoder for MiniMax H3 video, not p-H3-Image, MiniMax Music or reference-conditioned generation. It uses raw prompt text (no chat template, prompt weights, vision tokens or automatic prefix/suffix), the source's final transformer block before final normalization (stored as layer -1), and the native unnormalized 5120-dimensional last target state. The native empty prompt is captured separately from ordinary content; exact token sequences or common UTF-8 byte boundaries are aligned. No source/target models are trained.
 
 Select:
 - Architecture: MiniMax H3 Video (text only)
@@ -173,3 +173,17 @@ cd ~/ComfyUI/custom_nodes/comfyui_PK_calibrator
 ```
 
 Omit --key to check native target/source encoding and token alignment before calibration. The diagnostic loads models sequentially, includes empty conditioning, tests both scheduled and dictionary-returning patched CLIP paths if a key is supplied, and reports aligned token cosine, relative L2, RMS ratio, shape and coverage. Use --prompts-file for separate held-out TXT prompts (one per line, not used for training). These metrics are diagnostics, not a video-quality score. Checkpoint paths are explicit; the utility does not download models. The test does not start video diffusion or require a running ComfyUI server.
+
+
+#### H3 native anchor preservation and independent references
+
+New H3 keys store two FP32 vectors: `h3_sink` (first-token mean measured on the training split) and `h3_empty` (exact empty-prompt conditioning). The first token and empty prompt are excluded from regression and content metrics. The sink is checked against held-out prompts and calibration fails if the native target is not sufficiently stable (minimum cosine 0.99, maximum relative L2 0.15). At inference the sink replaces position zero rather than adding a token; empty conditioning uses its own captured vector. Older experimental H3 keys must be recalibrated. These anchors are deliberately not modified by contrast, scale, or RMS options. Key composition is disabled for H3.
+
+Independent implementation references (no runtime dependency):
+- https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders
+- https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3/blob/main/metrics_v3_ridge.json
+- https://github.com/nicolab28/ComfyUI-ClipProj
+
+The published Qwen3.8-27B direct-Ridge comparison favors layer -1 over -2 (mean cosine 0.8994 vs 0.8188). This supports the existing final unnormalized source block choice. Their dataset contains 20,029 prompts; our quick test is for integration, not equivalent quality. Their published metrics include a different token distribution and cannot be directly compared to our content-only scores. For speech, use diverse dialogue, languages and multi-shot prompts. Their separate trained text-encoder LoRA/vision adapters and precomputed 32B targets are not interchangeable with our local linear projection keys and are not implemented here.
+
+Run unit tests with `python -m unittest discover -s tests -p test_minimax_h3.py` inside the ComfyUI venv from the repository root. The native diagnostic includes both overall and content-only metrics so a large sink cannot disguise weak ordinary token mapping.
