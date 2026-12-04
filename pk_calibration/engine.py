@@ -210,12 +210,17 @@ def _encode_comfy_batches(
     batch_size: int,
     cache_dir: Path,
     tag: str,
+    h3_role: str | None = None,
 ) -> tuple[int, int]:
     """Run ComfyUI CLIP forward in length-sorted batches and save selected token states per prompt.
 
     Returns `(num_tap_layers, hidden_dim)`.
     """
     import comfy.model_management
+
+    if h3_role:
+        return _encode_h3_public(clip, full_id_lists, cuts, selected_post_cut_indices,
+                                 batch_size=batch_size, cache_dir=cache_dir, tag=tag, role=h3_role)
 
     clip.load_model()
     device = clip.patcher.load_device
@@ -275,6 +280,34 @@ def _encode_comfy_batches(
 
     assert hidden_dim is not None
     return n_taps, hidden_dim
+
+
+@torch.no_grad()
+def _encode_h3_public(clip, full_id_lists, cuts, selected_indices, *, batch_size, cache_dir, tag, role):
+    """Cache the actual public CLIP states used by H3 workflow inference."""
+    if batch_size != 1 or role not in ("source", "target") or any(cuts):
+        raise ValueError("H3 public encoding requires batch size 1, raw text and a valid encoder role.")
+    stream = minimax_h3.validate_source(clip)[0] if role == "source" else minimax_h3.TARGET_STREAM
+    dim = None
+    for i, ids in enumerate(full_id_lists):
+        tokens = {stream: [[(token, 1.0) for token in ids]]}
+        if role == "source":
+            z = minimax_h3.raw_source_conditioning(clip, tokens)
+        else:
+            z = minimax_h3.check_native_conditioning(clip.encode_from_tokens_scheduled(tokens), len(ids), target=True)
+        if dim is None:
+            dim = int(z.shape[-1])
+        if z.shape[-1] != dim:
+            raise ValueError("H3 encoder feature dimension changed within calibration.")
+        selected = selected_indices[i]
+        # Preserve float32 activations; raw hidden states can have large outliers.
+        chunk = {i: z[:, selected, :].detach().to(device="cpu", dtype=torch.float32).contiguous()} if selected else {}
+        torch.save(chunk, cache_dir / f"{tag}_{i:06d}.pt")
+        if (i + 1) % 25 == 0 or i + 1 == len(full_id_lists):
+            print(f"  [{tag}] {i + 1}/{len(full_id_lists)} prompts", flush=True)
+    if dim is None:
+        raise ValueError("No H3 calibration activations.")
+    return 1, dim
 
 
 def _unload_comfy_clip(clip: Any) -> None:
@@ -571,9 +604,13 @@ def main(argv: list[str] | None = None) -> int:
             batch_size=args.batch_size,
             cache_dir=cache_dir,
             tag="src",
+            **({"h3_role": "source"} if is_h3 else {}),
         )
         print(f"[pass 1/2] Done in {time.time() - t1:.1f}s (taps={n_taps_src}, d_source={d_source})", flush=True)
         _unload_comfy_clip(src_clip)
+        if is_h3:
+            del src_inner, src_clip
+            gc.collect()
 
         # --- PASS 2: Load target model, align token spans, encode & accumulate stats ---
         t2 = time.time()
@@ -610,7 +647,13 @@ def main(argv: list[str] | None = None) -> int:
         total_src_tok = 0
         total_matched = 0
         for i in range(len(formatted)):
-            if ((is_anima and not formatted[i].strip()) or (is_h3 and not formatted[i])) and len(src_post_ids[i]) == len(tgt_post_ids[i]) == 1:
+            if is_h3:
+                try:
+                    si, ti, cm = minimax_h3.alignment(src_hf_tok, tgt_hf_tok, src_post_ids[i], tgt_post_ids[i],
+                                                     align_token_sequences, empty=not formatted[i])
+                except ValueError as exc:
+                    raise ValueError(f"H3 alignment failed for prompt {i + 1}: {exc}") from exc
+            elif is_anima and not formatted[i].strip() and len(src_post_ids[i]) == len(tgt_post_ids[i]) == 1:
                 si, ti, cm = [0], [0], [False]
             elif is_flux:
                 def align_body(a,b):
@@ -625,8 +668,7 @@ def main(argv: list[str] | None = None) -> int:
                     src_hf_tok,
                     tgt_hf_tok,
                     suffix_tokens=preset.suffix_tokens,
-                    same_tokenizer=(minimax_h3.identical_tokens(src_hf_tok, tgt_hf_tok, src_post_ids[i], tgt_post_ids[i]) if is_h3
-                                    else (src_post_ids[i] == tgt_post_ids[i]) if is_anima else same_tok),
+                    same_tokenizer=(src_post_ids[i] == tgt_post_ids[i]) if is_anima else same_tok,
                 )
             aligned_src_idx.append(si)
             aligned_tgt_idx.append(ti)
@@ -635,6 +677,9 @@ def main(argv: list[str] | None = None) -> int:
             total_matched += len(si)
 
         match_pct = 100.0 * total_matched / max(total_src_tok, 1)
+        if is_h3:
+            target_tokens = sum(map(len, tgt_post_ids))
+            print(f"[H3] matched source {match_pct:.1f}%, target {100.0 * total_matched / max(target_tokens,1):.1f}%; native public CLIP states, FP32 scratch", flush=True)
         print(
             f"[pass 2/2] target num_layers={tgt_num_layers}, same_tokenizer={same_tok}, "
             f"matched {total_matched:,}/{total_src_tok:,} source tokens ({match_pct:.1f}%)",
@@ -652,7 +697,9 @@ def main(argv: list[str] | None = None) -> int:
             del ch
 
         # Encode target directly in batches and accumulate SufficientStats on the fly!
-        n_val = min(args.val_prompts, max(1, len(formatted) // 10))
+        n_val = min(args.val_prompts, len(formatted) - 2) if is_h3 else min(args.val_prompts, max(1, len(formatted) // 10))
+        if is_h3 and (n_val != args.val_prompts or n_val < 1):
+            raise ValueError("H3 needs the requested held-out prompts plus at least one ordinary training prompt.")
         val_set = set(range(n_val))
 
         n_taps_tgt, d_target = _encode_comfy_batches(
@@ -665,6 +712,7 @@ def main(argv: list[str] | None = None) -> int:
             batch_size=args.batch_size,
             cache_dir=cache_dir,
             tag="tgt",
+            **({"h3_role": "target"} if is_h3 else {}),
         )
         if is_h3 and (n_taps_tgt != 1 or d_target != minimax_h3.DIM or n_taps_src != 1):
             raise ValueError("Unexpected H3 video hidden-state dimensions.")
@@ -687,6 +735,9 @@ def main(argv: list[str] | None = None) -> int:
             flush=True,
         )
         _unload_comfy_clip(tgt_clip)
+        if is_h3:
+            del tgt_inner, tgt_clip
+            gc.collect()
 
         # Stream-join src & tgt chunks into per-layer SufficientStats + val split
         stats_list = [SufficientStats(d_source_eff, d_target) for _ in range(n_fit_layers)]
@@ -763,7 +814,7 @@ def main(argv: list[str] | None = None) -> int:
         flatten_layers=preset.flatten_layers if not concat_src else False,
         num_layers=n_fit_layers,
         dataset=dataset_label,
-        notes=f"comfy_native; same_tokenizer={same_tok}; aligned={match_pct:.1f}%; concat_src={concat_src}"+("; flux3_pad80_sample8; text_only" if is_flux else "")+("; anima_native_t5; text_only" if is_anima else "")+("; h3_raw_final_block; text_only; batch1" if is_h3 else ""),
+        notes=f"comfy_native; same_tokenizer={same_tok}; aligned={match_pct:.1f}%; concat_src={concat_src}"+("; flux3_pad80_sample8; text_only" if is_flux else "")+("; anima_native_t5; text_only" if is_anima else "")+("; h3_raw_final_block; text_only; batch1; public_clip_fp32" if is_h3 else ""),
     )
 
     out_dir = Path(args.out_dir)
