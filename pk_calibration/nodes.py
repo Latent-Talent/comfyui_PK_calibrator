@@ -430,7 +430,9 @@ class PKDirectPatchCLIP(io.ComfyNode):
         return io.NodeOutput(patched,"Target: "+target+"\n"+key.summary())
 
 
-NODES = [PKDirectPatchCLIP, PlatoKeyLoad, PlatoKeyCompose, PlatoKeyPatchCLIP, PlatoKeyEncode, PlatoKeyApply, PlatoKeyCompare]
+from ..prompt_set_node import LoadPromptSet
+
+NODES = [LoadPromptSet, PKDirectPatchCLIP, PlatoKeyLoad, PlatoKeyCompose, PlatoKeyPatchCLIP, PlatoKeyEncode, PlatoKeyApply, PlatoKeyCompare]
 
 
 class PlatoKeysExtension(ComfyExtension):
