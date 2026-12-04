@@ -134,12 +134,20 @@ def apply_conditioning(
     norm_match: str = NORM_MATCH_OFF,
     transform_pooled: bool = True,
     h3_text_length: int | None = None,
+    h3_empty: bool = False,
 ) -> list:
     """Apply a PlatoKey to every entry of a ComfyUI `CONDITIONING` list."""
     if key.meta.target_preset == "minimax_h3" and h3_text_length is None:
         raise ValueError("Use the H3-calibrated Patch CLIP or Plato Key Encode; bare Apply cannot verify text-only conditioning.")
     out = []
     for cond_tensor, meta in conditioning:
+        if key.meta.target_preset == "minimax_h3":
+            new_meta = dict(meta or {})
+            mapped = minimax_h3.project_text(cond_tensor, key, new_meta, h3_text_length, h3_empty,
+                apply_tensor, contrast=contrast, scale_multiplier=scale_multiplier,
+                norm_match=norm_match, target_token_rms=key.target_token_rms, flatten_layers=False)
+            out.append([mapped, new_meta])
+            continue
         x32 = cond_tensor.detach().to(device="cpu", dtype=torch.float32)
         in_rms = float(x32.pow(2).mean().sqrt().item())
         if not key.is_multilayer and x32.shape[-1] == key.d_source:
@@ -233,8 +241,6 @@ def apply_conditioning(
             new_meta["pooled_output"]=None
         if key.meta.target_preset == "anima":
             anima.finalize(mapped, new_meta)
-        if key.meta.target_preset == "minimax_h3":
-            minimax_h3.finalize(mapped, new_meta, h3_text_length)
         out.append([mapped, new_meta])
     return out
 
