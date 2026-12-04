@@ -182,3 +182,65 @@ def raw_source_conditioning(clip, tokens):
         return check_native_conditioning(cond, n)
     finally:
         clip.clip_layer(previous)
+
+
+def is_empty_tokens(clip, tokens):
+    name, inner = validate_source(clip)
+    pairs = validate_tokens(tokens, name)
+    return len(pairs) == 1 and pairs[0][0] == inner.pad_token
+
+
+def content_alignment(si, ti, flags):
+    """First-token states are not part of the ordinary linear regression."""
+    return [(s, t, f) for s, t, f in zip(si, ti, flags) if s > 0 and t > 0 and f]
+
+
+def measure_sink(train, heldout):
+    """Estimate the native first-token vector from training prompts only."""
+    import torch
+    if not train or not heldout:
+        raise ValueError("H3 sink estimation needs both training and validation prompts.")
+    x = torch.stack(train).double()
+    y = torch.stack(heldout).double()
+    sink = x.mean(0)
+    def stats(values):
+        cos = torch.nn.functional.cosine_similarity(values, sink.expand_as(values), dim=-1)
+        error = (values - sink).norm(dim=-1) / values.norm(dim=-1).clamp_min(1e-12)
+        return float(cos.min()), float(error.max())
+    tc, te = stats(x)
+    vc, ve = stats(y)
+    # Refuse to substitute a constant if the selected native target does not
+    # actually exhibit the empirically documented stable first-token sink.
+    if min(tc, vc) < 0.99 or max(te, ve) > 0.15:
+        raise ValueError(f"H3 native token-0 is not sufficiently stable: train cosine={tc:.5f}, validation cosine={vc:.5f}, max relative error={max(te,ve):.5f}.")
+    return sink.float(), {"sink_train_min_cosine":tc,"sink_validation_min_cosine":vc,
+                          "sink_train_max_rel_l2":te,"sink_validation_max_rel_l2":ve}
+
+
+def require_anchors(key):
+    import torch
+    for name in ("h3_sink", "h3_empty"):
+        value = getattr(key, name, None)
+        if not torch.is_tensor(value) or value.shape != (DIM,) or not bool(torch.isfinite(value).all()):
+            raise ValueError("H3 key lacks measured sink/empty conditioning. Recalibrate with the current h3-test branch.")
+    if key.weight.ndim != 2 or key.target_prefix is not None or key.target_suffix is not None:
+        raise ValueError("H3 requires a single projection without additional prefix/suffix tensors.")
+
+
+def project_text(tensor, key, meta, length, empty, project, **kwargs):
+    """Preserve native attention sink; project only ordinary content tokens."""
+    import torch
+    require_anchors(key)
+    if tensor.ndim != 3 or tensor.shape != (1, length, key.d_source) or length < 1:
+        raise ValueError("Unexpected H3 source conditioning shape.")
+    if empty and length != 1:
+        raise ValueError("H3 empty conditioning must contain exactly one token.")
+    anchor = key.h3_empty if empty else key.h3_sink
+    head = anchor.to(device=tensor.device, dtype=torch.float32).view(1,1,DIM)
+    if length == 1:
+        mapped = head
+    else:
+        body = project(tensor[:,1:,:].float(), key.weight, key.mu_x, key.mu_y, **kwargs)
+        mapped = torch.cat((head, body.float()), dim=1)
+    finalize(mapped, meta, length)
+    return mapped
