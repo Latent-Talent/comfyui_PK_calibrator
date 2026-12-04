@@ -503,21 +503,33 @@ def main(argv: list[str] | None = None) -> int:
     save_dtype = {"fp16": torch.float16, "bf16": torch.bfloat16, "fp32": torch.float32}[args.save_dtype]
     t0 = time.time()
 
-    # 1. Gather calibration prompts
-    prompts, dataset_label = gather_calibration_prompts(
+    # 1. Gather calibration prompts. The isolated launcher may override
+    # the gatherer for prepared snapshots and explicit mixing.
+    is_h3 = preset.name == "minimax_h3"
+    gather = gather_calibration_prompts
+    if is_h3:
+        from . import prompt_corpus
+        if gather is prompt_corpus.gather_calibration_prompts:
+            from .h3_prompt_corpus import gather_h3_prompts
+            gather = gather_h3_prompts
+    prompts, dataset_label = gather(
         num_prompts=args.num_prompts,
         prompts_file=args.prompts_file,
-        include_domain_mix=True,
+        include_domain_mix=not is_h3,
         seed=args.seed,
     )
-    is_h3 = preset.name == "minimax_h3"
     if is_h3:
         if args.batch_size != 1 or args.concat_source_layers or args.source_layers not in (None, "", "last", "auto", "-1") or args.target_layers not in (None, "", "last", "auto"):
             raise ValueError("Experimental H3 requires batch size 1, final source block, native last target layer, and no concatenation.")
         if args.target_clip_type not in (None, "", "minimax"):
             raise ValueError("H3 requires the minimax target CLIP type.")
-    if preset.name == "anima" or is_h3:
-        # Include empty/unconditional conditioning in training, not the held-out prefix.
+    if is_h3:
+        from .h3_prompt_corpus import REF
+        if any(not p.strip() or REF.search(p) for p in prompts):
+            raise ValueError("H3 ordinary calibration prompts must be nonempty and text-only.")
+        # Native empty conditioning is captured, not fitted.
+        prompts = [*prompts, ""]
+    elif preset.name == "anima":
         prompts = [*prompts, ""]
     formatted = [
         preset.template.format(prompt=(p.strip() if preset.strip_prompt else p)) if preset.template else p
