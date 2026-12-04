@@ -54,7 +54,7 @@ from .prompt_corpus import gather_calibration_prompts  # noqa: E402
 
 
 from .registry import COMFY_PRESETS
-from . import flux3, anima
+from . import flux3, anima, minimax_h3
 
 
 def proportional_source_layers(target_layers: list[int], target_num_layers: int, source_num_layers: int) -> list[int]:
@@ -168,8 +168,14 @@ def _load_comfy_clip(ckpt_path: str, clip_type_name: str):
     return comfy.sd.load_clip(ckpt_paths=[ckpt_path], clip_type=clip_type)
 
 
-def _tokenize_prompt_ids(clip: Any, formatted: str, strip_prefix_mode: str, max_length: int, *, flux=False, anima_role=None) -> tuple[list[int], int]:
+def _tokenize_prompt_ids(clip: Any, formatted: str, strip_prefix_mode: str, max_length: int, *, flux=False, anima_role=None, h3_role=None) -> tuple[list[int], int]:
     """Tokenize `formatted` with ComfyUI's tokenizer and return `(full_ids, prefix_cut)`."""
+    if h3_role:
+        tokens = minimax_h3.source_tokens(clip, formatted) if h3_role == "source" else minimax_h3.target_tokens(clip, formatted)
+        ids = [int(p[0]) for p in minimax_h3.validate_tokens(tokens)]
+        if len(ids) > max_length:
+            raise ValueError(f"H3 prompt has {len(ids)} tokens; increase max_length above {max_length} or shorten the prompt.")
+        return ids, 0
     if anima_role == "source":
         tok_dict = anima.source_tokens(clip, formatted)
     elif anima_role == "target":
@@ -199,7 +205,7 @@ def _encode_comfy_batches(
     cuts: list[int],
     selected_post_cut_indices: list[list[int]],
     *,
-    layer_spec: str | list[int],
+    layer_spec: str | int | list[int],
     layer_norm: bool,
     batch_size: int,
     cache_dir: Path,
@@ -223,6 +229,9 @@ def _encode_comfy_batches(
     if layer_spec == "last":
         inner.layer = "last"
         inner.layer_idx = None
+    elif isinstance(layer_spec, int):
+        inner.layer = "hidden"
+        inner.layer_idx = layer_spec
     else:
         inner.layer = list(layer_spec)
         inner.layer_idx = None
@@ -231,7 +240,7 @@ def _encode_comfy_batches(
     n_items = len(full_id_lists)
     order = sorted(range(n_items), key=lambda idx: len(full_id_lists[idx]))
 
-    n_taps = 1 if layer_spec == "last" else len(layer_spec)
+    n_taps = 1 if layer_spec == "last" or isinstance(layer_spec, int) else len(layer_spec)
     hidden_dim: int | None = None
 
     with comfy.model_management.cuda_device_context(device):
@@ -468,7 +477,13 @@ def main(argv: list[str] | None = None) -> int:
         include_domain_mix=True,
         seed=args.seed,
     )
-    if preset.name == "anima":
+    is_h3 = preset.name == "minimax_h3"
+    if is_h3:
+        if args.batch_size != 1 or args.concat_source_layers or args.source_layers not in (None, "", "last", "auto", "-1") or args.target_layers not in (None, "", "last", "auto"):
+            raise ValueError("Experimental H3 requires batch size 1, final source block, native last target layer, and no concatenation.")
+        if args.target_clip_type not in (None, "", "minimax"):
+            raise ValueError("H3 requires the minimax target CLIP type.")
+    if preset.name == "anima" or is_h3:
         # Include empty/unconditional conditioning in training, not the held-out prefix.
         prompts = [*prompts, ""]
     formatted = [
@@ -489,6 +504,8 @@ def main(argv: list[str] | None = None) -> int:
         src_hf_tok = _get_hf_tokenizer(src_clip)
         is_flux=preset.name=="flux3"
         is_anima=preset.name=="anima"
+        if is_h3:
+            minimax_h3.validate_source(src_clip)
         if is_anima:
             anima.validate_source(src_clip)
             if args.concat_source_layers or (args.target_layers and args.target_layers.lower() != "last") or (args.source_layers and args.source_layers.lower() != "last"):
@@ -503,7 +520,7 @@ def main(argv: list[str] | None = None) -> int:
         src_cuts: list[int] = []
         src_post_ids: list[list[int]] = []
         for text in formatted:
-            ids, cut = _tokenize_prompt_ids(src_clip, text, preset.strip_prefix_mode, args.max_length, flux=is_flux, anima_role="source" if is_anima else None)
+            ids, cut = _tokenize_prompt_ids(src_clip, text, preset.strip_prefix_mode, args.max_length, flux=is_flux, anima_role="source" if is_anima else None, h3_role="source" if is_h3 else None)
             src_full_ids.append(ids)
             src_cuts.append(cut)
             src_post_ids.append(ids[cut:])
@@ -518,9 +535,11 @@ def main(argv: list[str] | None = None) -> int:
                 return [int(v) for v in json.loads(s)]
             return [int(s)]
 
-        target_layers_eff: str | list[int] = _parse_layer_override(args.target_layers) or preset.target_layers
-        src_override = _parse_layer_override(args.source_layers)
-        if src_override is not None:
+        target_layers_eff: str | list[int] = "last" if is_h3 else (_parse_layer_override(args.target_layers) or preset.target_layers)
+        src_override = None if is_h3 else _parse_layer_override(args.source_layers)
+        if is_h3:
+            src_layers = minimax_h3.SOURCE_LAYER
+        elif src_override is not None:
             src_layers: str | list[int] = src_override
         elif isinstance(target_layers_eff, list):
             # Target Qwen3-VL-4B / 8B has 36 layers for Krea 2
@@ -564,6 +583,8 @@ def main(argv: list[str] | None = None) -> int:
         tgt_inner = _inner_clip_models(tgt_clip.cond_stage_model)[0]
         tgt_num_layers = int(tgt_inner.num_layers)
         tgt_hf_tok = _get_hf_tokenizer(tgt_clip)
+        if is_h3:
+            minimax_h3.validate_target(tgt_clip)
         if is_anima:
             anima.validate_target(tgt_clip)
         if is_flux:
@@ -576,7 +597,7 @@ def main(argv: list[str] | None = None) -> int:
         tgt_cuts: list[int] = []
         tgt_post_ids: list[list[int]] = []
         for text in formatted:
-            ids, cut = _tokenize_prompt_ids(tgt_clip, text, preset.strip_prefix_mode, args.max_length, flux=is_flux, anima_role="target" if is_anima else None)
+            ids, cut = _tokenize_prompt_ids(tgt_clip, text, preset.strip_prefix_mode, args.max_length, flux=is_flux, anima_role="target" if is_anima else None, h3_role="target" if is_h3 else None)
             tgt_full_ids.append(ids)
             tgt_cuts.append(cut)
             tgt_post_ids.append(ids[cut:])
@@ -588,7 +609,7 @@ def main(argv: list[str] | None = None) -> int:
         total_src_tok = 0
         total_matched = 0
         for i in range(len(formatted)):
-            if is_anima and not formatted[i].strip() and len(src_post_ids[i]) == len(tgt_post_ids[i]) == 1:
+            if (is_anima or is_h3) and not formatted[i] and len(src_post_ids[i]) == len(tgt_post_ids[i]) == 1:
                 si, ti, cm = [0], [0], [False]
             elif is_flux:
                 def align_body(a,b):
@@ -603,7 +624,7 @@ def main(argv: list[str] | None = None) -> int:
                     src_hf_tok,
                     tgt_hf_tok,
                     suffix_tokens=preset.suffix_tokens,
-                    same_tokenizer=(src_post_ids[i] == tgt_post_ids[i]) if is_anima else same_tok,
+                    same_tokenizer=(src_post_ids[i] == tgt_post_ids[i]) if (is_anima or is_h3) else same_tok,
                 )
             aligned_src_idx.append(si)
             aligned_tgt_idx.append(ti)
@@ -643,6 +664,8 @@ def main(argv: list[str] | None = None) -> int:
             cache_dir=cache_dir,
             tag="tgt",
         )
+        if is_h3 and (n_taps_tgt != 1 or d_target != minimax_h3.DIM or n_taps_src != 1):
+            raise ValueError("Unexpected H3 video hidden-state dimensions.")
         if is_anima and (n_taps_tgt != 1 or d_target != anima.DIM):
             raise ValueError("Native Anima target returned unexpected hidden-state dimensions.")
         if is_flux and (n_taps_tgt!=8 or d_target!=flux3.DIM):
@@ -738,7 +761,7 @@ def main(argv: list[str] | None = None) -> int:
         flatten_layers=preset.flatten_layers if not concat_src else False,
         num_layers=n_fit_layers,
         dataset=dataset_label,
-        notes=f"comfy_native; same_tokenizer={same_tok}; aligned={match_pct:.1f}%; concat_src={concat_src}"+("; flux3_pad80_sample8; text_only" if is_flux else "")+("; anima_native_t5; text_only" if is_anima else ""),
+        notes=f"comfy_native; same_tokenizer={same_tok}; aligned={match_pct:.1f}%; concat_src={concat_src}"+("; flux3_pad80_sample8; text_only" if is_flux else "")+("; anima_native_t5; text_only" if is_anima else "")+("; h3_raw_final_block; text_only; batch1" if is_h3 else ""),
     )
 
     out_dir = Path(args.out_dir)
