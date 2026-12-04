@@ -47,5 +47,19 @@ class CycleTests(unittest.TestCase):
                 load_prompt(lib, "sample", 0)
 
 
+    def test_preview_edit_is_bound_to_selection_and_original(self):
+        from prompt_cycle import preview_token, apply_preview
+        args = (0, "forward", 1, 0, 42, "wrap", 1)
+        original = ("original", 1, 3, 3, "sample")
+        token = preview_token(original, *args)
+        self.assertEqual(apply_preview(original, "edited", token, *args)[0], "edited")
+        self.assertEqual(apply_preview(original, "", token, *args)[0], "")
+        self.assertEqual(apply_preview(original, "edited", "", *args), original)
+        next_args = (1, *args[1:])
+        self.assertEqual(apply_preview(original, "edited", token, *next_args), original)
+        changed = ("replacement", *original[1:])
+        self.assertEqual(apply_preview(changed, "edited", token, *args), changed)
+
+
 if __name__ == "__main__":
     unittest.main()
