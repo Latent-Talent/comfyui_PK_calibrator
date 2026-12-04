@@ -88,6 +88,8 @@ def source_tokens(clip, text, return_word_ids=False, **kwargs):
                                            disable_weights=True, min_length=1)
     tokens = {name: batches}
     pairs = validate_tokens(tokens, name)
+    if text == "" and (len(pairs) != 1 or pairs[0][0] != inner.pad_token):
+        raise ValueError("H3 source empty prompt must resolve to exactly its native pad token.")
     forbidden = {special_id(inner.tokenizer, m) for m in VISION_MARKERS}
     if any(p[0] in forbidden for p in pairs):
         raise ValueError("H3 text-only keys do not support vision tokens.")
@@ -97,7 +99,9 @@ def source_tokens(clip, text, return_word_ids=False, **kwargs):
 def target_tokens(clip, text):
     reject_references(text, {})
     tokens = clip.tokenize(text)
-    validate_tokens(tokens, TARGET_STREAM)
+    pairs = validate_tokens(tokens, TARGET_STREAM)
+    if text == "" and (len(pairs) != 1 or pairs[0][0] != 151643):
+        raise ValueError("Native H3 empty prompt must resolve to token 151643.")
     return tokens
 
 
@@ -122,3 +126,59 @@ def finalize(mapped, meta, text_length):
     meta["pooled_output"] = None
     # Native tag 1 = text; tag 0 = vision, which is unsupported here.
     meta["minimax_token_tags"] = torch.ones(text_length, dtype=torch.long, device="cpu")
+
+
+def alignment(src_hf, tgt_hf, src_ids, tgt_ids, align_tokens, *, empty=False):
+    """Only match text when both tokenizers decode the same complete string."""
+    if empty:
+        if len(src_ids) != 1 or len(tgt_ids) != 1:
+            raise ValueError("H3 empty prompt must contain one token in both encoders.")
+        return [0], [0], [False]
+    def decode(hf, ids):
+        return hf.decode(ids, skip_special_tokens=False, clean_up_tokenization_spaces=False)
+    if decode(src_hf, src_ids) != decode(tgt_hf, tgt_ids):
+        raise ValueError("H3 source and target tokenizers decoded different prompt text.")
+    if identical_tokens(src_hf, tgt_hf, src_ids, tgt_ids):
+        indices = list(range(len(src_ids)))
+        return indices, indices.copy(), [True] * len(indices)
+    si, ti, flags = align_tokens(src_ids, tgt_ids, src_hf, tgt_hf,
+                                 suffix_tokens=0, same_tokenizer=False)
+    valid = [(s, t, f) for s, t, f in zip(si, ti, flags)
+             if decode(src_hf, src_ids[:s+1]) == decode(tgt_hf, tgt_ids[:t+1])]
+    if not valid:
+        raise ValueError("H3 prompt has no matching decoded token prefixes.")
+    return tuple(map(list, zip(*valid)))
+
+
+def check_native_conditioning(conditioning, text_length, *, target=False):
+    """Validate public CLIP output before fitting or measuring a key."""
+    import torch
+    if len(conditioning) != 1:
+        raise ValueError("H3 calibration requires one unscheduled conditioning entry.")
+    tensor, meta = conditioning[0]
+    if tensor.ndim != 3 or tensor.shape[:2] != (1, text_length) or not bool(torch.isfinite(tensor).all()):
+        raise ValueError("H3 encoder returned nonfinite or incorrectly shaped conditioning.")
+    if target:
+        if tensor.shape[-1] != DIM:
+            raise ValueError("H3 native target conditioning must have 5120 features.")
+        tags = meta.get("minimax_token_tags")
+        if (not torch.is_tensor(tags) or tags.dtype != torch.long or tags.shape != (text_length,)
+                or not bool((tags == 1).all())):
+            raise ValueError("Native H3 conditioning must have one text modality tag per token.")
+        if meta.get("attention_mask") is not None:
+            raise ValueError("Native H3 unexpectedly supplied an attention mask.")
+    return tensor
+
+
+def raw_source_conditioning(clip, tokens):
+    """The same extraction settings as the patched CLIP path, without projection."""
+    from .encode import _override_clip_extraction
+    n = token_count(clip, tokens)
+    previous = clip.layer_idx
+    try:
+        clip.clip_layer(SOURCE_LAYER)
+        with _override_clip_extraction(clip.cond_stage_model, SOURCE_LAYER, False):
+            cond = clip.encode_from_tokens_scheduled(tokens)
+        return check_native_conditioning(cond, n)
+    finally:
+        clip.clip_layer(previous)
