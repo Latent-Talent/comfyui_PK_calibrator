@@ -155,3 +155,21 @@ Select:
 For inference use the same replacement checkpoint in Load CLIP, then **Plato Key — Patch CLIP (Calibrator)** (choose the H3 key; architecture Auto), then the native text-only H3 conditioning workflow. The separate Plato Key Encode node also supports text-only H3. The patched CLIP returns [1, sequence length, 5120] conditioning with CPU int64 modality tags set to 1 and no source attention mask or pooled output. Native H3 diffusion-side projection/refiner stays unchanged. Bare Apply and direct tensor-only encoding are deliberately rejected because they cannot verify the required text-only contract or return modality metadata. Do not attach reference latents downstream or use FL2VA/Ref2VA workflows: no image, video or audio reference calibration is implemented. Text-only generation of video and audio is the intended first test.
 
 After a small calibration, compare native H3 text conditioning and the calibrated output for the same prompts. Check finite values, dimensions, sequence lengths, modality tags and held-out metrics. Then render paired baseline/replacement videos with identical seeds/settings. Evaluate motion, identity, camera, scene consistency, and speech/audio adherence. Native model/GPU integration and quality have not been verified by this branch's unit tests. Do not assume the replacement outperforms the original 32B encoder.
+
+
+#### H3 activation parity and diagnostics
+
+H3 calibration now reads source and target activations through the native public CLIP scheduled encoding API, rather than the generic low-level batch forward path. Scratch activations use float32 (roughly twice the disk footprint of the other presets' float16 scratch), are checked for finite values, and are removed when calibration exits. The target's actual native modality tags and dimensions are verified for every prompt. Source and target tokenizers must decode the same text; cross-tokenizer pairs additionally require matching decoded prefixes at the aligned positions. Both source and target alignment coverage are logged. Empty conditioning is checked against each encoder's native single pad token. The requested validation count is preserved rather than silently capped to 10%.
+
+Run a native smoke/quality comparison with the supplied diagnostic utility after calibration (stop the ComfyUI server first to avoid concurrent GPU/RAM use):
+
+```bash
+cd ~/ComfyUI/custom_nodes/comfyui_PK_calibrator
+~/ComfyUI/.venv/bin/python h3_diagnostics.py --comfy ~/ComfyUI \
+  --source /absolute/path/to/replacement.safetensors \
+  --target /absolute/path/to/native_h3_encoder.safetensors \
+  --key /absolute/path/to/h3_ridge.safetensors \
+  --output ~/h3_diagnostics.json
+```
+
+Omit --key to check native target/source encoding and token alignment before calibration. The diagnostic loads models sequentially, includes empty conditioning, tests both scheduled and dictionary-returning patched CLIP paths if a key is supplied, and reports aligned token cosine, relative L2, RMS ratio, shape and coverage. Use --prompts-file for separate held-out TXT prompts (one per line, not used for training). These metrics are diagnostics, not a video-quality score. Checkpoint paths are explicit; the utility does not download models. The test does not start video diffusion or require a running ComfyUI server.
