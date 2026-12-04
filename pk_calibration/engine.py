@@ -602,14 +602,15 @@ def main(argv: list[str] | None = None) -> int:
             tgt_cuts.append(cut)
             tgt_post_ids.append(ids[cut:])
 
-        same_tok = all(src_post_ids[i] == tgt_post_ids[i] for i in range(min(8, len(formatted))))
+        same_tok = all((minimax_h3.identical_tokens(src_hf_tok, tgt_hf_tok, src_post_ids[i], tgt_post_ids[i]) if is_h3
+                        else src_post_ids[i] == tgt_post_ids[i]) for i in range(min(8, len(formatted))))
         aligned_src_idx: list[list[int]] = []
         aligned_tgt_idx: list[list[int]] = []
         aligned_content: list[list[bool]] = []
         total_src_tok = 0
         total_matched = 0
         for i in range(len(formatted)):
-            if (is_anima or is_h3) and not formatted[i] and len(src_post_ids[i]) == len(tgt_post_ids[i]) == 1:
+            if ((is_anima and not formatted[i].strip()) or (is_h3 and not formatted[i])) and len(src_post_ids[i]) == len(tgt_post_ids[i]) == 1:
                 si, ti, cm = [0], [0], [False]
             elif is_flux:
                 def align_body(a,b):
@@ -624,7 +625,8 @@ def main(argv: list[str] | None = None) -> int:
                     src_hf_tok,
                     tgt_hf_tok,
                     suffix_tokens=preset.suffix_tokens,
-                    same_tokenizer=(src_post_ids[i] == tgt_post_ids[i]) if (is_anima or is_h3) else same_tok,
+                    same_tokenizer=(minimax_h3.identical_tokens(src_hf_tok, tgt_hf_tok, src_post_ids[i], tgt_post_ids[i]) if is_h3
+                                    else (src_post_ids[i] == tgt_post_ids[i]) if is_anima else same_tok),
                 )
             aligned_src_idx.append(si)
             aligned_tgt_idx.append(ti)
