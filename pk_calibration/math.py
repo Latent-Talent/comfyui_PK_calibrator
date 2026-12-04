@@ -543,6 +543,8 @@ def compose_keys(first: PlatoKey, second: PlatoKey) -> PlatoKey:
       - 3D o 3D: `[N, d_B, d_H] @ [N, d_H, d_A] -> [N, d_B, d_A]` (per-layer hub)
       - 2D o 3D (flattened): `[d_B, N*d_H]` composed with `[N, d_H, d_A]` -> `[d_B, N*d_A]`
     """
+    if first.meta.target_preset == "minimax_h3" or second.meta.target_preset == "minimax_h3":
+        raise ValueError("H3 keys include native conditioning anchors and cannot be composed. Calibrate directly.")
     w1 = first.weight.detach().to(device="cpu", dtype=torch.float64)
     mx1 = first.mu_x.detach().to(device="cpu", dtype=torch.float64)
     my1 = first.mu_y.detach().to(device="cpu", dtype=torch.float64)
