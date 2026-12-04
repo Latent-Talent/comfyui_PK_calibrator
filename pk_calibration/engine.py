@@ -702,11 +702,26 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("H3 needs the requested held-out prompts plus at least one ordinary training prompt.")
         val_set = set(range(n_val))
 
+        h3_anchors = None
+        h3_sink_train, h3_sink_val = [], []
+        h3_empty = None
+        # Keep the native first token in the target cache separately from
+        # the aligned content. Never fit or score the sink as a content token.
+        target_selection = aligned_tgt_idx
+        if is_h3:
+            target_selection = []
+            for i, (si, ti, cm) in enumerate(zip(aligned_src_idx, aligned_tgt_idx, aligned_content)):
+                rows = minimax_h3.content_alignment(si, ti, cm) if formatted[i] else []
+                aligned_src_idx[i] = [r[0] for r in rows]
+                aligned_tgt_idx[i] = [r[1] for r in rows]
+                aligned_content[i] = [r[2] for r in rows]
+                target_selection.append([0, *aligned_tgt_idx[i]])
+
         n_taps_tgt, d_target = _encode_comfy_batches(
             tgt_clip,
             tgt_full_ids,
             tgt_cuts,
-            aligned_tgt_idx,
+            target_selection,
             layer_spec=target_layers_eff,
             layer_norm=preset.target_layer_norm,
             batch_size=args.batch_size,
@@ -753,6 +768,15 @@ def main(argv: list[str] | None = None) -> int:
             train_prompts_in_batch = 0
 
             for pid, y_tensor in tgt_chunk.items():
+                if is_h3:
+                    head = y_tensor[0,0,:].clone()
+                    if not formatted[pid]:
+                        h3_empty = head
+                        continue
+                    (h3_sink_val if pid in val_set else h3_sink_train).append(head)
+                    y_tensor = y_tensor[:,1:,:]
+                    if not aligned_src_idx[pid]:
+                        continue
                 src_file = src_prompt_to_file.get(pid)
                 if src_file is None:
                     continue
@@ -786,6 +810,12 @@ def main(argv: list[str] | None = None) -> int:
                         num_prompts=train_prompts_in_batch,
                     )
 
+        if is_h3:
+            if h3_empty is None or not val_cm_list or not stats_list[0].token_count:
+                raise ValueError("H3 requires native empty conditioning and aligned ordinary tokens in both splits.")
+            sink, sink_metrics = minimax_h3.measure_sink(h3_sink_train, h3_sink_val)
+            h3_anchors = (sink, h3_empty, sink_metrics)
+            print("[H3] native attention sink: " + json.dumps(sink_metrics), flush=True)
         val_x_per_layer = [torch.cat(v, dim=0) for v in val_x_lists]
         val_y_per_layer = [torch.cat(v, dim=0) for v in val_y_lists]
         val_cm = torch.cat(val_cm_list, dim=0)
@@ -830,6 +860,25 @@ def main(argv: list[str] | None = None) -> int:
         file_prefix=prefix,
         save_dtype=save_dtype,
     )
+    if is_h3:
+        # All selected fitting methods (including the merged ridge residual)
+        # have finished. Attach the exact native anchor vectors to every key.
+        from .format import load_key
+        sink, empty, sink_metrics = h3_anchors
+        for method, metrics in summary.items():
+            path = out_dir / f"{prefix}_{method}.safetensors"
+            key = load_key(path)
+            key.h3_sink, key.h3_empty = sink, empty
+            key.meta.notes += "; native_sink_train_mean; exact_empty; content_only_fit"
+            key.meta.metrics.update(sink_metrics)
+            metrics.update(sink_metrics)
+            minimax_h3.require_anchors(key)
+            temp = path.with_suffix(".tmp")
+            try:
+                save_key(key, temp, dtype=save_dtype)
+                temp.replace(path)
+            finally:
+                temp.unlink(missing_ok=True)
     (out_dir / f"{prefix}_metrics.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(f"\n[calibrate_comfy] Completed in {time.time() - t0:.1f}s (fit={time.time() - t3:.1f}s).")
     return 0
