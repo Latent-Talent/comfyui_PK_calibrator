@@ -60,3 +60,19 @@ def load_prompt(lib, name, position, order="forward", start=1, end=0,
         if row is None:
             raise ValueError("The selected prompt no longer exists.")
         return row["text"], index, total, size, name
+
+
+def preview_token(result, position, order, start, end, seed, boundary, stride):
+    """Bind a workflow edit to both the selection and the original saved text."""
+    import hashlib
+    import json
+    payload = (result, position, order, start, end, seed, boundary, stride)
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def apply_preview(result, prompt_preview, edit_token, position, order, start, end, seed, boundary, stride):
+    if edit_token and edit_token == preview_token(result, position, order, start, end, seed, boundary, stride):
+        if not isinstance(prompt_preview, str):
+            raise ValueError("Edited prompt must be text.")
+        return (prompt_preview, *result[1:])
+    return result
