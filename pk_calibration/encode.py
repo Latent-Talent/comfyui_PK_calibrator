@@ -398,6 +398,9 @@ def patch_clip_with_key(
                 self.clip_layer(prev_layer_idx)
             state["active"] = False
 
+        if is_h3:
+            for tensor, _ in conditioning:
+                minimax_h3.check_native_conditioning([[tensor, {}]], h3_length)
         if is_anima:
             conditioning = anima.attach(conditioning, anima_meta)
         if honor_key_template and key.meta.strip_prefix_mode:
@@ -441,6 +444,8 @@ def patch_clip_with_key(
             result = dict(result)
             cond = result.pop("cond")
             wrapped = [[cond, result]]
+            if is_h3:
+                minimax_h3.check_native_conditioning(wrapped, h3_length)
             if is_anima:
                 wrapped = anima.attach(wrapped, anima_meta)
             if honor_key_template and key.meta.strip_prefix_mode:
