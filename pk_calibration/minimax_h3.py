@@ -11,9 +11,29 @@ REFERENCE_ARGS = ("image", "images", "video", "videos", "audio", "audios",
                   "minimax_ref_items", "reference_images", "reference_videos", "refs")
 
 
+def special_id(hf, marker):
+    value = hf.convert_tokens_to_ids(marker)
+    if isinstance(value, numbers.Integral) and hf.convert_ids_to_tokens(int(value)) == marker:
+        return int(value)
+    return None
+
+
+def identical_tokens(src_hf, tgt_hf, src_ids, tgt_ids):
+    # Equal numeric IDs are insufficient when special-token vocabularies differ.
+    return (len(src_ids) == len(tgt_ids)
+            and src_hf.convert_ids_to_tokens(src_ids) == tgt_hf.convert_ids_to_tokens(tgt_ids))
+
+
 def validate_source(clip):
-    from .anima import validate_source as validate_qwen
-    name, inner = validate_qwen(clip)
+    from comfy.sd1_clip import SD1ClipModel
+    stage = clip.cond_stage_model
+    if not isinstance(stage, SD1ClipModel) or type(stage).encode_token_weights is not SD1ClipModel.encode_token_weights:
+        raise ValueError("H3 requires a plain single-stream Qwen encoder, not a diffusion-specific conditioning wrapper.")
+    name = getattr(stage, "clip", None)
+    inner = getattr(clip.tokenizer, name, None) if isinstance(name, str) else None
+    hf = getattr(inner, "tokenizer", None)
+    if hf is None or special_id(hf, "<|im_start|>") is None:
+        raise ValueError("H3 requires a native Qwen-family tokenizer.")
     if getattr(inner, "start_token", None) is not None or getattr(inner, "end_token", None) is not None:
         raise ValueError("H3 requires a plain Qwen tokenizer without automatic start/end tokens.")
     return name, inner
@@ -68,8 +88,7 @@ def source_tokens(clip, text, return_word_ids=False, **kwargs):
                                            disable_weights=True, min_length=1)
     tokens = {name: batches}
     pairs = validate_tokens(tokens, name)
-    vocab = inner.tokenizer.get_vocab()
-    forbidden = {vocab[m] for m in VISION_MARKERS if m in vocab}
+    forbidden = {special_id(inner.tokenizer, m) for m in VISION_MARKERS}
     if any(p[0] in forbidden for p in pairs):
         raise ValueError("H3 text-only keys do not support vision tokens.")
     return tokens
@@ -85,8 +104,7 @@ def target_tokens(clip, text):
 def token_count(clip, tokens):
     name, inner = validate_source(clip)
     pairs = validate_tokens(tokens, name)
-    vocab = inner.tokenizer.get_vocab()
-    forbidden = {vocab[m] for m in VISION_MARKERS if m in vocab}
+    forbidden = {special_id(inner.tokenizer, m) for m in VISION_MARKERS}
     if any(p[0] in forbidden for p in pairs):
         raise ValueError("H3 text-only keys do not support vision tokens.")
     return len(pairs)
