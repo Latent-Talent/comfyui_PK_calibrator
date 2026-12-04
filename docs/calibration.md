@@ -138,3 +138,20 @@ The Calibrator provides its own direct Patch CLIP node and composable inference 
 ### FLUX.3 (experimental, text only)
 
 Select FLUX.3 (text only), a plain native Qwen-family source (such as Qwen3.5 with qwen_image loader), and the native FLUX.3 Qwen3-VL-4B target with target loader Auto/flux3. Requires ComfyUI's native FLUX3 CLIPType. Eight independent taps [4,8,12,16,20,24,28,32], no layer normalization, full instruct prompt and padding to a multiple of 80 are used. Source taps scale from the target depth of 36; target taps cannot be changed. The maximum length is the unpadded formatted token count; increase it or use shorter prompts if exceeded. Both source and target use their native padding token and native encoder position behavior, with text byte-span alignment and up to eight sampled pad pairs per prompt. The mapped output has 20,480 features, no source attention mask and no pooled output. Cross-tokenizer sequence lengths may differ from the original target. Reference image/vision inputs and non-Qwen encoders are not implemented. Use the locally provided Patch CLIP node with a FLUX.3 key. Real GPU and image-quality validation remain required.
+
+
+### MiniMax H3 Video (experimental, text only; h3-test branch)
+
+This preset targets the native 50-layer Qwen3-VL-32B encoder for MiniMax H3 video, not p-H3-Image, MiniMax Music or reference-conditioned generation. It uses raw prompt text (no chat template, prompt weights, vision tokens or automatic prefix/suffix), the source's final transformer block before final normalization (stored as layer -1), and the native unnormalized 5120-dimensional last target state. Both empty and ordinary prompts are included; exact token sequences or common UTF-8 byte boundaries are aligned. No source/target models are trained.
+
+Select:
+- Architecture: MiniMax H3 Video (text only)
+- Source: plain native Qwen-family encoder supported by your installed ComfyUI (e.g. Qwen3.5-27B, source loader qwen_image); newer checkpoint families require native loader compatibility.
+- Target: native H3 Qwen3-VL-32B truncated to 50 layers; target loader Auto or minimax.
+- Source and target layers: Auto. Explicit Last is accepted; H3 source Last means final block before final normalization. Concatenation off.
+- Batch size: 1 (required for this experimental path, avoids synthetic right-padding).
+- Method: Ridge. Start with 200 total prompts / 20 validation, max length 512, save dtype fp32. Long prompts are rejected rather than silently truncated; increase max length if needed. Use H3 video-specific prompts, including action, camera, sound and dialogue.
+
+For inference use the same replacement checkpoint in Load CLIP, then **Plato Key — Patch CLIP (Calibrator)** (choose the H3 key; architecture Auto), then the native text-only H3 conditioning workflow. The separate Plato Key Encode node also supports text-only H3. The patched CLIP returns [1, sequence length, 5120] conditioning with CPU int64 modality tags set to 1 and no source attention mask or pooled output. Native H3 diffusion-side projection/refiner stays unchanged. Bare Apply and direct tensor-only encoding are deliberately rejected because they cannot verify the required text-only contract or return modality metadata. Do not attach reference latents downstream or use FL2VA/Ref2VA workflows: no image, video or audio reference calibration is implemented. Text-only generation of video and audio is the intended first test.
+
+After a small calibration, compare native H3 text conditioning and the calibrated output for the same prompts. Check finite values, dimensions, sequence lengths, modality tags and held-out metrics. Then render paired baseline/replacement videos with identical seeds/settings. Evaluate motion, identity, camera, scene consistency, and speech/audio adherence. Native model/GPU integration and quality have not been verified by this branch's unit tests. Do not assume the replacement outperforms the original 32B encoder.
