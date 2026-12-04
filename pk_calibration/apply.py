@@ -19,7 +19,7 @@ import torch
 import torch.nn.functional as F
 
 from .format import PlatoKey
-from . import flux3, anima
+from . import flux3, anima, minimax_h3
 
 log = logging.getLogger("plato_keys")
 _EPS = 1e-8
@@ -133,6 +133,7 @@ def apply_conditioning(
     scale_multiplier: float = 1.0,
     norm_match: str = NORM_MATCH_OFF,
     transform_pooled: bool = True,
+    h3_text_length: int | None = None,
 ) -> list:
     """Apply a PlatoKey to every entry of a ComfyUI `CONDITIONING` list."""
     out = []
@@ -230,6 +231,8 @@ def apply_conditioning(
             new_meta["pooled_output"]=None
         if key.meta.target_preset == "anima":
             anima.finalize(mapped, new_meta)
+        if key.meta.target_preset == "minimax_h3":
+            minimax_h3.finalize(mapped, new_meta, h3_text_length)
         out.append([mapped, new_meta])
     return out
 
