@@ -330,6 +330,7 @@ def patch_clip_with_key(
     if is_h3:
         from .registry import resolve_target
         resolve_target(key, "minimax_h3")
+        minimax_h3.require_anchors(key)
         minimax_h3.validate_source(patched)
         if (not honor_key_template or not honor_key_layer or key.meta.source_template or key.meta.strip_prefix_mode
                 or parse_source_layer(key.meta.source_layer) != minimax_h3.SOURCE_LAYER or key.meta.source_layer_norm):
@@ -383,6 +384,7 @@ def patch_clip_with_key(
         if state["active"]:
             return orig_encode_scheduled(tokens, *args, **kwargs)
         h3_length = minimax_h3.token_count(self, tokens) if is_h3 else None
+        h3_empty = minimax_h3.is_empty_tokens(self, tokens) if is_h3 else False
         if is_flux:
             tokens=flux3.pad_tokens(tokens,source_pad)
         if is_anima:
@@ -413,6 +415,7 @@ def patch_clip_with_key(
             norm_match=norm_match,
             transform_pooled=transform_pooled,
             h3_text_length=h3_length,
+            h3_empty=h3_empty,
         )
 
     def _encode_from_tokens(self, tokens, return_pooled=False, return_dict=False, **kwargs):
@@ -421,6 +424,7 @@ def patch_clip_with_key(
         if is_h3 and not return_dict:
             raise ValueError("H3 requires return_dict=True to carry modality tags; use scheduled encoding.")
         h3_length = minimax_h3.token_count(self, tokens) if is_h3 else None
+        h3_empty = minimax_h3.is_empty_tokens(self, tokens) if is_h3 else False
         if is_flux:
             tokens=flux3.pad_tokens(tokens,source_pad)
         if is_anima:
@@ -458,6 +462,7 @@ def patch_clip_with_key(
                 norm_match=norm_match,
                 transform_pooled=transform_pooled,
                 h3_text_length=h3_length,
+                h3_empty=h3_empty,
             )
             out_dict = dict(mapped[0][1])
             out_dict["cond"] = mapped[0][0]
