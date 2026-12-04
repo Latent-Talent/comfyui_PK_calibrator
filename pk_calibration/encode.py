@@ -22,7 +22,7 @@ import torch
 
 from .apply import NORM_MATCH_OFF, apply_conditioning
 from .format import PlatoKey
-from . import flux3, anima
+from . import flux3, anima, minimax_h3
 
 log = logging.getLogger("plato_keys")
 
@@ -254,7 +254,7 @@ def encode_with_key(
     if clip is None:
         raise ValueError("PlatoKeyEncode requires a valid CLIP text encoder input.")
 
-    if key.meta.target_preset == "anima":
+    if key.meta.target_preset in ("anima", "minimax_h3"):
         patched = patch_clip_with_key(clip, key, contrast=contrast, scale_multiplier=scale_multiplier,
                                      norm_match=norm_match, honor_key_template=honor_key_template,
                                      honor_key_layer=honor_key_layer, transform_pooled=transform_pooled)
@@ -326,6 +326,14 @@ def patch_clip_with_key(
     patched._pk_calibrator_patched=True
     is_flux=key.meta.target_preset=="flux3"
     is_anima=key.meta.target_preset=="anima"
+    is_h3=key.meta.target_preset=="minimax_h3"
+    if is_h3:
+        from .registry import resolve_target
+        resolve_target(key, "minimax_h3")
+        minimax_h3.validate_source(patched)
+        if (not honor_key_template or not honor_key_layer or key.meta.source_template or key.meta.strip_prefix_mode
+                or parse_source_layer(key.meta.source_layer) != minimax_h3.SOURCE_LAYER or key.meta.source_layer_norm):
+            raise ValueError("H3 requires raw text and the unnormalized final source block from calibration.")
     if is_anima:
         from .registry import resolve_target
         from comfy.text_encoders.anima import T5XXLTokenizer
@@ -352,6 +360,8 @@ def patch_clip_with_key(
     state = {"active": False}
 
     def _tokenize(self, text, *args, **kwargs):
+        if is_h3:
+            return minimax_h3.source_tokens(self, text, *args, **kwargs)
         if is_anima:
             return anima.tokenize(self, t5, text, *args, **kwargs)
         if honor_key_template and isinstance(text, str):
@@ -372,6 +382,7 @@ def patch_clip_with_key(
     def _encode_scheduled(self, tokens, *args, **kwargs):
         if state["active"]:
             return orig_encode_scheduled(tokens, *args, **kwargs)
+        h3_length = minimax_h3.token_count(self, tokens) if is_h3 else None
         if is_flux:
             tokens=flux3.pad_tokens(tokens,source_pad)
         if is_anima:
@@ -398,11 +409,15 @@ def patch_clip_with_key(
             scale_multiplier=scale_multiplier,
             norm_match=norm_match,
             transform_pooled=transform_pooled,
+            h3_text_length=h3_length,
         )
 
     def _encode_from_tokens(self, tokens, return_pooled=False, return_dict=False, **kwargs):
         if state["active"]:
             return orig_encode(tokens, return_pooled=return_pooled, return_dict=return_dict, **kwargs)
+        if is_h3 and not return_dict:
+            raise ValueError("H3 requires return_dict=True to carry modality tags; use scheduled encoding.")
+        h3_length = minimax_h3.token_count(self, tokens) if is_h3 else None
         if is_flux:
             tokens=flux3.pad_tokens(tokens,source_pad)
         if is_anima:
@@ -435,6 +450,7 @@ def patch_clip_with_key(
                 scale_multiplier=scale_multiplier,
                 norm_match=norm_match,
                 transform_pooled=transform_pooled,
+                h3_text_length=h3_length,
             )
             out_dict = dict(mapped[0][1])
             out_dict["cond"] = mapped[0][0]
