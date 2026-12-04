@@ -435,6 +435,8 @@ def patch_clip_with_key(
                 self.clip_layer(prev_layer_idx)
             state["active"] = False
 
+        if is_h3 and not isinstance(result, dict):
+            raise ValueError("H3 requires dictionary conditioning with modality metadata.")
         if return_dict and isinstance(result, dict):
             result = dict(result)
             cond = result.pop("cond")
