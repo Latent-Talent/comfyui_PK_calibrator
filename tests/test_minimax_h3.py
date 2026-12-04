@@ -165,5 +165,17 @@ class H3Tests(unittest.TestCase):
                          [(1,1,True),(2,2,True)])
 
 
+    def test_video_corpus_filter_and_language_sampling(self):
+        from pk_calibration.h3_prompt_corpus import sample_rows
+        rows = [{"prompt":f"Scene {i}","language":"en"} for i in range(10)]
+        rows += [{"prompt":f"场景 {i}","language":"zh"} for i in range(10)]
+        rows += [{"prompt":"<Picture 1> edit","language":"en"},
+                 {"prompt":"Remove the vase","style":"edit_ref","language":"en"}]
+        result=sample_rows(rows,6,42)
+        self.assertEqual(len(result),6)
+        self.assertEqual(sum(x.startswith("场景") for x in result),3)
+        self.assertEqual(result,sample_rows(rows,6,42))
+
+
 if __name__ == "__main__":
     unittest.main()
