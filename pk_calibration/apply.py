@@ -136,6 +136,8 @@ def apply_conditioning(
     h3_text_length: int | None = None,
 ) -> list:
     """Apply a PlatoKey to every entry of a ComfyUI `CONDITIONING` list."""
+    if key.meta.target_preset == "minimax_h3" and h3_text_length is None:
+        raise ValueError("Use the H3-calibrated Patch CLIP or Plato Key Encode; bare Apply cannot verify text-only conditioning.")
     out = []
     for cond_tensor, meta in conditioning:
         x32 = cond_tensor.detach().to(device="cpu", dtype=torch.float32)
