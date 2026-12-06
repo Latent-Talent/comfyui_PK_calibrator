@@ -7,6 +7,7 @@ import { createCalibrate } from "./prompt_calibrate.js";
 import { help, tip, fieldTip } from "./setting_help.js";
 import {installModalInteraction} from "./modal_interaction.js";
 import {createUpdater} from "./extension_updater.js?v=3";
+import {imageLightboxCSS} from "./image_lightbox_style.js";
 
 const root = "/pk_calibrator";
 let dialog = null;
@@ -233,24 +234,7 @@ function openCollector() {
       .pk-prompt-collector .pk-review-card .pk-review-text{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;margin:6px 0 8px}
       .pk-prompt-collector .pk-review-card details{margin:0}
       .pk-prompt-collector .pk-review-card details>summary{font-size:12px}
-      .pk-prompt-collector .pk-review-lightbox{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(960px,calc(100vw - 28px));height:calc(100vh - 28px);height:calc(100dvh - 28px);max-width:calc(100vw - 28px);max-height:calc(100vh - 28px);max-height:calc(100dvh - 28px);padding:0;overflow:hidden;overscroll-behavior:contain;pointer-events:auto;background:var(--pk-bg);color:var(--pk-text);border:1px solid var(--pk-border);border-radius:10px;color-scheme:inherit}
-      .pk-prompt-collector .pk-review-lightbox::backdrop{background:rgba(0,0,0,.78)}
-      .pk-prompt-collector .pk-review-lightbox-body{box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;padding:10px;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) minmax(0,26%) auto;gap:8px;overflow:hidden}
-      .pk-prompt-collector .pk-review-lightbox-controls,.pk-prompt-collector .pk-review-lightbox-head{grid-area:4/1;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;background:var(--pk-bg);padding:6px 0 0;border-top:1px solid var(--pk-border)}
-      .pk-prompt-collector :is(.pk-review-lightbox-controls,.pk-review-lightbox-head) button:first-child{justify-self:start}
-      .pk-prompt-collector :is(.pk-review-lightbox-controls,.pk-review-lightbox-head) button:last-child{justify-self:end}
-      .pk-prompt-collector :is(.pk-review-lightbox-controls,.pk-review-lightbox-head) button{font-size:12px;min-height:28px;padding:4px 8px}
-      .pk-prompt-collector .pk-review-lightbox-status{color:var(--pk-muted);font-size:12px;margin:0;min-width:0;overflow-wrap:anywhere}
-      .pk-prompt-collector .pk-review-lightbox-body>.pk-review-lightbox-status:first-of-type{grid-area:1/1;max-height:3em;overflow:auto}
-      .pk-prompt-collector .pk-review-lightbox-body>.pk-review-lightbox-status:nth-of-type(2){grid-area:2/1;align-self:center;justify-self:center;z-index:1;max-width:100%;padding:8px;text-align:center;pointer-events:none}
-      .pk-prompt-collector .pk-review-lightbox-media{grid-area:2/1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;justify-items:center;gap:6px;min-width:0;min-height:0;overflow:hidden}
-      .pk-prompt-collector .pk-review-lightbox-image-link{grid-area:1/1;display:grid;place-items:center;width:100%;height:100%;min-width:0;min-height:0;cursor:zoom-in}
-      .pk-prompt-collector .pk-review-lightbox-image-link[hidden]{display:none}
-      .pk-prompt-collector .pk-review-lightbox-image-link img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:5px}
-      .pk-prompt-collector .pk-review-lightbox-source{grid-area:2/1;font-size:12px;color:var(--pk-focus)}
-      .pk-prompt-collector .pk-review-lightbox-prompt{grid-area:3/1;border-top:1px solid var(--pk-border);padding:8px 0 0;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain}
-      .pk-prompt-collector .pk-review-lightbox-prompt .pk-review-text{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;cursor:text;margin:6px 0;max-height:none;overflow:visible}
-      .pk-prompt-collector .pk-review-lightbox-note{font-size:11px;color:var(--pk-muted);margin:0}
+      ${imageLightboxCSS}
       @container (max-width:280px){.pk-prompt-collector .pk-review-pager{grid-template-columns:1fr 1fr}.pk-prompt-collector .pk-review-page{grid-row:1;grid-column:1/-1}}
       @media (max-height:550px){.pk-prompt-collector .pk-review-results{height:clamp(100px,36vh,240px)}}
       .pk-prompt-collector .pk-tabs button:not([aria-selected=true]):not(:disabled):hover{opacity:1;background:var(--pk-input)}

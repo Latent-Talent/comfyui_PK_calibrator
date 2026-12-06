@@ -47,6 +47,19 @@ class CycleTests(unittest.TestCase):
                 load_prompt(lib, "sample", 0)
 
 
+    def test_preview_metadata_matches_cycled_membership(self):
+        with tempfile.TemporaryDirectory() as root:
+            lib = PromptLibrary(root)
+            lib.publish("sample", [{"prompt": "one", "source": "civitai", "image_id": 101},
+                                   {"prompt": "two", "source": "huggingface"},
+                                   {"prompt": "three", "source": "civitai", "image_id": 103}])
+            result, metadata = load_prompt(lib, "sample", 0, "reverse", include_metadata=True)
+            self.assertEqual(result, ("three", 3, 3, 3, "sample"))
+            self.assertEqual(metadata["image_id"], 103)
+            result, metadata = load_prompt(lib, "sample", 1, "reverse", include_metadata=True)
+            self.assertEqual(result[0], "two")
+            self.assertNotIn("image_id", metadata)
+
     def test_preview_edit_is_bound_to_selection_and_original(self):
         from prompt_cycle import preview_token, apply_preview
         args = (0, "forward", 1, 0, 42, "wrap", 1)

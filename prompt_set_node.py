@@ -36,7 +36,7 @@ class LoadPromptSet(io.ComfyNode):
                 io.Int.Input("seed", default=42, min=0, max=2147483647, advanced=True,
                     tooltip="Stable shuffle order or reproducible random draws."),
                 io.String.Input("prompt_preview", default="", multiline=True, dynamic_prompts=False,
-                    socketless=True, optional=True, tooltip="Edit the currently selected prompt for this workflow only. Cycling loads the next saved prompt."),
+                    socketless=True, optional=True, tooltip="Session-only edit for the selected saved prompt. Cycling restores any session edit; Reset prompt restores the original."),
                 io.String.Input("edit_token", default="", socketless=True, optional=True, advanced=True,
                     tooltip="Automatically managed selection token. Do not edit manually."),
             ],

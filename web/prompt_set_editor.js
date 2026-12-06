@@ -1,9 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { openPromptImageViewer } from "./prompt_set_image_viewer.js";
 
-// Native STRING widgets serialize with the workflow and with each queued job.
-// The backend verifies the selection token, so an in-flight preview cannot
-// accidentally apply an edit belonging to an earlier queue position.
 const fields = ["prompt_set", "position", "order", "start", "end", "boundary", "stride", "seed"];
 const nodes = new Set();
 let timer = null;
@@ -18,75 +16,138 @@ function selection(node) {
     }
     return data;
 }
+async function request(path, data, signal) {
+    const response = await api.fetchApi("/pk_calibrator" + path, {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(data), signal
+    });
+    const body = await response.json();
+    if (!response.ok) throw Error(body.error || "Request failed");
+    return body;
+}
 
 function attach(node) {
     const preview = node.widgets?.find(w => w.name === "prompt_preview");
     const token = node.widgets?.find(w => w.name === "edit_token");
-    if (!preview || !token || node._pkPromptEditor) return;
-    const state = { key: null, revision: 0, controller: null, removed: false, status: "" };
+    const position = node.widgets?.find(w => w.name === "position");
+    if (!preview || !token || !position || node._pkPromptEditor) return;
+    const state = { key: null, revision: 0, controller: null, removed: false,
+        current: null, edits: new Map(), pending: null, viewer: null, status: "" };
     node._pkPromptEditor = state;
-    const status = node.addWidget("button", "Load / reset prompt", null, () => sync(true), { serialize: false });
 
-    function mark(message, loading = false) {
-        state.status = message;
-        status.name = message ? "Reset prompt · " + message : "Load / reset prompt";
-        if (preview.inputEl) {
-            preview.inputEl.readOnly = loading;
-            preview.inputEl.placeholder = message || "Edit the current prompt here";
-        }
-        node.setDirtyCanvas?.(true, true);
-    }
-
+    // The current ComfyUI frontend separates workflow serialization (widget.serialize)
+    // from execution inputs (widget.options.serialize). Keep the latter enabled.
+    preview.serialize = token.serialize = false;
+    preview.options = {...preview.options, serialize: true};
+    token.options = {...token.options, serialize: true};
     function assign(widget, value) {
         widget.value = value;
         if (widget.inputEl && widget.inputEl.value !== value) widget.inputEl.value = value;
     }
+    function capture() {
+        if (!state.current) return;
+        const value = String(preview.inputEl?.value ?? preview.value ?? "");
+        if (value === state.current.original) state.edits.delete(state.current.editKey);
+        else state.edits.set(state.current.editKey, value);
+    }
+    function mark(message = state.status, loading = false) {
+        const edited = state.current && state.edits.has(state.current.editKey);
+        const label = "Reset prompt" + (edited ? " · Edited" : "") + (message ? " · " + message : "");
+        if (reset.name !== label) { reset.name = label; node.setDirtyCanvas?.(true, true); }
+        state.status = message;
+        if (preview.inputEl) {
+            preview.inputEl.readOnly = loading;
+            preview.inputEl.placeholder = message || "Edit the current prompt here";
+        }
+        state.viewer?.refresh();
+    }
+    function resetPrompt() {
+        if (!state.current) { void sync(true); return; }
+        state.edits.delete(state.current.editKey);
+        assign(preview, state.current.original);
+        mark();
+    }
+    const reset = node.addWidget("button", "Reset prompt", null, resetPrompt, {serialize:false});
+    node.addWidget("button", "Previous prompt", null, () => move(-1), {serialize:false});
+    node.addWidget("button", "Next prompt", null, () => move(1), {serialize:false});
+    node.addWidget("button", "View original image", null, () => {
+        if (state.viewer) return;
+        state.viewer = openPromptImageViewer({
+            get: () => {
+                if (!state.current) return null;
+                const row = state.current;
+                return {dataset:row.dataset,index:row.index,total:row.total,imageId:row.imageId,
+                    text:String(preview.inputEl?.value ?? preview.value ?? ""),
+                    edited:state.edits.has(row.editKey),canPrevious:Number(position.value)>0,
+                    canNext:Number(position.value)<2147483647};
+            },
+            move,
+            request: data => request("/review/image", data),
+            onClose: () => {state.viewer = null;}
+        });
+    }, {serialize:false});
 
-    async function sync(force = false, preserve = false) {
+    async function move(direction) {
         if (state.removed) return;
+        const next = Math.max(0, Math.min(2147483647, Number(position.value) + direction));
+        if (next === Number(position.value)) return;
+        position.value = next;
+        position.callback?.(next);
+        node.setDirtyCanvas?.(true, true);
+        await sync();
+    }
+
+    function sync(force = false) {
+        if (state.removed) return Promise.resolve();
         const data = selection(node);
-        if (!data) return;
+        if (!data) return Promise.resolve();
         const key = JSON.stringify(data);
-        if (!force && state.key === key) return;
+        if (!force && state.key === key) {
+            capture(); mark(state.status, !!state.pending);
+            return state.pending || Promise.resolve();
+        }
+        capture();
         state.key = key;
         const revision = ++state.revision;
         state.controller?.abort();
         const controller = new AbortController();
         state.controller = controller;
-        // Preserve a serialized edit on workflow reload only if the server
-        // confirms that its token still identifies the same original prompt.
-        const savedToken = preserve ? token.value : "";
-        const savedText = preview.value;
-        if (!preserve) {
-            assign(token, "");
-            assign(preview, "");
-        }
+        state.current = null;
+        assign(token, ""); assign(preview, "");
         mark("Loading…", true);
         const current = () => !state.removed && revision === state.revision &&
             JSON.stringify(selection(node)) === key;
-        try {
-            const response = await api.fetchApi("/pk_calibrator/prompt_set/preview", {
-                method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(data), signal: controller.signal
-            });
-            const body = await response.json();
-            if (!current()) return;
-            if (!response.ok || typeof body.prompt !== "string" || typeof body.token !== "string")
-                throw new Error(body.error || "Prompt lookup failed");
-            assign(preview, savedToken === body.token ? savedText : body.prompt);
-            assign(token, body.token);
-            mark(body.index + " / " + body.total);
-        } catch (error) {
-            if (!current() || error.name === "AbortError") return;
-            assign(token, "");
-            assign(preview, "");
-            mark(error.message || "Preview unavailable");
-        }
+        const pending = (async () => {
+            try {
+                const body = await request("/prompt_set/preview", data, controller.signal);
+                if (!current()) return;
+                if (typeof body.prompt !== "string" || typeof body.token !== "string")
+                    throw Error("Invalid prompt lookup response");
+                // Stable per saved membership and original text, independent of cycle position/order.
+                const editKey = JSON.stringify([data.prompt_set, body.index, body.prompt]);
+                state.current = {editKey, original:body.prompt, dataset:data.prompt_set,
+                    index:body.index, total:body.total, imageId:body.civitai_image_id};
+                assign(preview, state.edits.get(editKey) ?? body.prompt);
+                assign(token, body.token);
+                mark(body.index + " / " + body.total);
+            } catch (error) {
+                if (!current() || error.name === "AbortError") return;
+                assign(token, ""); assign(preview, "");
+                mark(error.message || "Preview unavailable");
+            } finally {
+                if (revision === state.revision) state.pending = null;
+            }
+        })();
+        state.pending = pending;
+        return pending;
     }
 
-    // Observe changes made by widgets as well as the native after-generate
-    // control, which can mutate position without invoking a widget callback.
-    state.check = () => sync(false, state.key === null);
+    // Await the current selection before serializing execution inputs. An edit token
+    // still protects the server from any queue-time selection race.
+    preview.serializeValue = async () => { await sync(); return String(preview.inputEl?.value ?? preview.value ?? ""); };
+    token.serializeValue = async () => { await sync(); return token.value; };
+
+    state.check = () => { void sync(); };
     for (const name of fields) {
         const widget = node.widgets.find(w => w.name === name);
         if (!widget) continue;
@@ -100,16 +161,17 @@ function attach(node) {
     const configure = node.onConfigure;
     node.onConfigure = function (...args) {
         const result = configure?.apply(this, args);
-        state.key = null;
-        state.revision++;
-        state.controller?.abort();
+        state.viewer?.close();
+        state.current = null; state.edits.clear(); state.key = null; state.pending = null;
+        state.revision++; state.controller?.abort();
+        assign(token, ""); assign(preview, "");
         queueMicrotask(state.check);
         return result;
     };
     const removed = node.onRemoved;
     node.onRemoved = function (...args) {
         state.removed = true;
-        state.controller?.abort();
+        state.controller?.abort(); state.viewer?.close(); state.edits.clear();
         nodes.delete(state);
         if (!nodes.size && timer !== null) { clearInterval(timer); timer = null; }
         return removed?.apply(this, args);

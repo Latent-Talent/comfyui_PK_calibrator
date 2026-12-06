@@ -43,7 +43,7 @@ def select_index(total, position, order="forward", start=1, end=0,
 
 
 def load_prompt(lib, name, position, order="forward", start=1, end=0,
-                seed=42, boundary="wrap", stride=1):
+                seed=42, boundary="wrap", stride=1, *, include_metadata=False):
     """Read the count and chosen prompt in one SQLite snapshot, without loading a set."""
     if not name or name.startswith("("):
         raise ValueError("Select a saved prompt set in the node.")
@@ -55,11 +55,15 @@ def load_prompt(lib, name, position, order="forward", start=1, end=0,
         dsid = dataset["id"]
         total = db.execute("SELECT count(*) FROM memberships WHERE dataset_id=?", (dsid,)).fetchone()[0]
         index, size = select_index(total, position, order, start, end, seed, boundary, stride)
-        row = db.execute("""SELECT p.text FROM memberships m JOIN prompts p ON p.id=m.prompt_id
+        row = db.execute("""SELECT p.text, m.metadata FROM memberships m JOIN prompts p ON p.id=m.prompt_id
             WHERE m.dataset_id=? ORDER BY m.ordinal LIMIT 1 OFFSET ?""", (dsid, index - 1)).fetchone()
         if row is None:
             raise ValueError("The selected prompt no longer exists.")
-        return row["text"], index, total, size, name
+        result = (row["text"], index, total, size, name)
+        if include_metadata:
+            import json
+            return result, json.loads(row["metadata"])
+        return result
 
 
 def preview_token(result, position, order, start, end, seed, boundary, stride):

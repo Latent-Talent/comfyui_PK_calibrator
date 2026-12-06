@@ -1,0 +1,111 @@
+import {imageLightboxCSS} from "./image_lightbox_style.js";
+
+function el(tag, text, parent, className) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (className) node.className = className;
+    if (parent) parent.append(node);
+    return node;
+}
+
+function installStyle() {
+    if (document.getElementById("pk-node-image-viewer-style")) return;
+    const style = el("style", "", document.head);
+    style.id = "pk-node-image-viewer-style";
+    style.textContent = imageLightboxCSS.replaceAll(".pk-prompt-collector", ".pk-node-image-viewer") + `
+        .pk-node-image-viewer {
+            --pk-bg:var(--comfy-menu-bg,#242424);--pk-text:var(--input-text,#eee);
+            --pk-muted:var(--descrip-text,#aaa);--pk-border:var(--border-color,#555);
+            --pk-focus:var(--input-text,#eee);font:14px/1.4 system-ui,sans-serif;color:var(--pk-text);
+        }
+        .pk-node-image-viewer button{font:inherit;color:inherit;cursor:pointer;background:var(--comfy-input-bg,#333);border:1px solid var(--pk-border);border-radius:5px;}
+        .pk-node-image-viewer button:disabled{opacity:.5;cursor:default}
+        .pk-node-image-viewer [hidden]{display:none!important}
+        .pk-node-image-viewer .pk-review-text{user-select:text}
+    `;
+}
+
+export function openPromptImageViewer({get, move, request, onClose}) {
+    installStyle();
+    const host = el("div", "", document.body, "pk-node-image-viewer");
+    const dialog = el("dialog", "", host, "pk-review-lightbox");
+    dialog.setAttribute("aria-label", "Original Civitai image and current prompt");
+    const body = el("div", "", dialog, "pk-review-lightbox-body");
+    const navigation = el("p", "", body, "pk-review-lightbox-status");
+    navigation.setAttribute("role", "status");
+    const message = el("p", "", body, "pk-review-lightbox-status");
+    message.setAttribute("role", "status");
+    const media = el("div", "", body, "pk-review-lightbox-media");
+    const prompt = el("div", "", body, "pk-review-lightbox-prompt");
+    const heading = el("strong", "Current prompt", prompt);
+    const text = el("p", "", prompt, "pk-review-text");
+    el("p", "The current prompt may differ from the original image after editing or rewriting.", prompt, "pk-review-lightbox-note");
+    const footer = el("div", "", body, "pk-review-lightbox-controls");
+    const back = el("button", "Previous", footer);
+    const dismiss = el("button", "Close", footer); dismiss.autofocus = true;
+    const forward = el("button", "Next", footer);
+    let revision = 0, closed = false, navigating = false, previousKey = null;
+    const alive = () => !closed && dialog.open;
+    function close() {
+        if (closed) return;
+        closed = true; revision++;
+        if (dialog.open) dialog.close();
+        host.remove(); onClose?.();
+    }
+    async function refresh() {
+        if (!alive()) return;
+        const row = get();
+        back.disabled = navigating || !row || !row.canPrevious;
+        forward.disabled = navigating || !row || !row.canNext;
+        navigation.textContent = row ? "Prompt " + row.index + " / " + row.total + " · " + row.dataset : "Loading prompt…";
+        heading.textContent = row?.edited ? "Current prompt · Edited (session only)" : "Current prompt";
+        const value = row?.text ?? "";
+        if (text.textContent !== value) text.textContent = value;
+        const key = row ? JSON.stringify([row.dataset, row.index, row.imageId]) : "";
+        if (previousKey === key) return;
+        previousKey = key; const rev = ++revision;
+        const valid = () => alive() && rev === revision;
+        prompt.scrollTop = 0; media.replaceChildren(); message.hidden = false;
+        if (!row?.imageId) {
+            message.textContent = row ? "No original Civitai image is available for this prompt." : "Loading prompt…";
+            return;
+        }
+        message.textContent = "Looking up original Civitai image…";
+        try {
+            const info = await request({dataset: row.dataset, image_id: row.imageId});
+            if (!valid()) return;
+            if (info.image_id !== row.imageId || typeof info.url !== "string") throw Error("Invalid image lookup response.");
+            const link = el("a", "", media, "pk-review-lightbox-image-link");
+            link.href = info.url; link.target = "_blank"; link.rel = "noopener noreferrer"; link.hidden = true;
+            link.title = "Open image in a new tab";
+            const img = el("img", "", link); img.alt = "Original Civitai image";
+            img.referrerPolicy = "no-referrer"; img.decoding = "async";
+            img.onload = () => { if (valid()) {message.hidden = true; link.hidden = false;} };
+            img.onerror = () => { if (valid()) {link.remove(); message.hidden = false; message.textContent = "Image could not be loaded from Civitai.";} };
+            const source = el("a", "Open on Civitai", media, "pk-review-lightbox-source");
+            source.href = info.page_url; source.target = "_blank"; source.rel = "noopener noreferrer";
+            message.textContent = "Loading image…"; img.src = info.url;
+        } catch (error) { if (valid()) message.textContent = error.message || "Image lookup failed."; }
+    }
+    async function navigate(direction) {
+        if (!alive() || navigating) return;
+        navigating = true;
+        back.disabled = forward.disabled = true;
+        try { await move(direction); }
+        finally { navigating = false; void refresh(); }
+    }
+    back.onclick = () => navigate(-1);
+    forward.onclick = () => navigate(1);
+    dismiss.onclick = close;
+    let backdropDown = false;
+    dialog.addEventListener("pointerdown", e => {backdropDown = e.target === dialog;});
+    dialog.addEventListener("pointercancel", () => {backdropDown = false;});
+    dialog.addEventListener("click", e => {if (e.target === dialog && backdropDown) close(); backdropDown = false;});
+    for (const type of ["keydown","keypress","keyup","copy","cut","paste"])
+        dialog.addEventListener(type, e => e.stopPropagation());
+    dialog.addEventListener("cancel", e => {e.preventDefault(); close();});
+    dialog.addEventListener("close", close);
+    try { dialog.showModal(); } catch { close(); return null; }
+    void refresh();
+    return {refresh, close};
+}

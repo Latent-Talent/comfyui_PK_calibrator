@@ -219,6 +219,7 @@ async def cancel(request):
 async def prompt_set_preview(request):
     """Resolve the workflow node's current selection without modifying the library."""
     from .prompt_cycle import load_prompt, preview_token
+    from . import civitai_preview
     try:
         data = await request.json()
         if not isinstance(data, dict):
@@ -232,9 +233,11 @@ async def prompt_set_preview(request):
             raise ValueError("Prompt selection is out of range.")
         order, boundary = data.get("order"), data.get("boundary")
         args = (position, order, start, end, seed, boundary, stride)
-        result = await asyncio.to_thread(load_prompt, library(), name, *args)
+        result, metadata = await asyncio.to_thread(load_prompt, library(), name, *args, include_metadata=True)
+        image_id = civitai_preview.image_id(metadata.get("image_id")) if civitai_preview.is_reference(metadata) else None
         return web.json_response(dict(prompt=result[0], index=result[1], total=result[2],
-                                      range_count=result[3], token=preview_token(result, *args)),
+                                      range_count=result[3], token=preview_token(result, *args),
+                                      civitai_image_id=image_id),
                                  headers={"Cache-Control": "no-store"})
     except (ValueError, TypeError, OSError) as exc:
         return web.json_response({"error": str(exc)}, status=400, headers={"Cache-Control": "no-store"})
