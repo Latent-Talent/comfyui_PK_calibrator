@@ -13,9 +13,9 @@ const root = "/pk_calibrator";
 let dialog = null;
 // In-memory only: survives modal reopen, not page reload or tab close.
 const session = {
-    name: "Krea2 popular", host: "civitai.red", model: "Krea 2",
+    name: "", host: "civitai.red", model: "Krea 2",
     count: "2000", sort: "Most Reactions", period: "AllTime", ratings: 1, key: "", searchTerm: "",
-    activeTab: "collect", provider: "Civitai", hfName: "PartiPrompts", hfDataset: "parti", hfCount: "2000",
+    activeTab: "collect", provider: "Civitai", hfName: "", hfDataset: "parti", hfCount: "2000",
     hfSeed: "42", hfOffset: "0", hfMin: "10", hfMax: "1200",
 };
 
@@ -433,9 +433,7 @@ function openCollector() {
     const hfGrid = el("div", "", hfPanel); hfGrid.className = "pk-grid";
     const hfName = field(hfGrid, "Set name", "input", session.hfName); hfName.maxLength = 80;
     const hfDataset = field(hfGrid, "Hugging Face dataset", "select", "");
-    let sourceLabels = {};
     const hfSources = request("/collector/hf_sources").then(sources => {
-        sourceLabels = sources;
         for (const [id, source] of Object.entries(sources)) {
             const option = el("option", source.label, hfDataset); option.value = id; tip(option, source.repo);
         }
@@ -469,7 +467,6 @@ function openCollector() {
     }
     provider.onchange = () => { showProvider(); remember(); actionStatus.textContent = ""; render(lastState); };
     hfDataset.onchange = () => {
-        if (sourceLabels[hfDataset.value]) hfName.value = sourceLabels[hfDataset.value].label;
         hfFields.hfOffset.value = "0";
         remember();
     };
@@ -605,6 +602,8 @@ function openCollector() {
         remember();
         actionVersion++;
         actionStatus.textContent = "";
+        const setNameInput = provider.value === "Hugging Face" ? hfName : name;
+        if (!setNameInput.value.trim()) { actionStatus.textContent = "Enter a set name."; setNameInput.focus(); return; }
         if (provider.value === "Hugging Face") {
             await hfSources;
             if (busy) return;
