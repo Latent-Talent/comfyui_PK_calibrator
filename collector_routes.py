@@ -8,7 +8,7 @@ from aiohttp import web
 from .update_gate import guarded
 from server import PromptServer
 
-from .prompt_collector import collect, publish, set_info, set_names, validate_config, library
+from .prompt_collector import collect, publish, set_info, set_names, validate_config, library, fetch_base_models, HOSTS
 from . import hf_collector, civitai_credentials
 
 routes = PromptServer.instance.routes
@@ -75,6 +75,17 @@ async def credential_update(request):
         return web.json_response({"error": "Invalid credential request or API key."}, status=400)
     except OSError:
         return web.json_response({"error": "Could not update saved Civitai credential."}, status=500)
+
+
+@routes.get("/pk_calibrator/collector/base_models")
+async def base_models(request):
+    host = request.query.get("host", "civitai.red")
+    if host not in HOSTS:
+        return web.json_response({"error": "Unsupported Civitai source."}, status=400)
+    try:
+        return web.json_response({"models": await fetch_base_models(host)})
+    except Exception:
+        return web.json_response({"error": "Civitai base-model list unavailable; enter the model manually."}, status=502)
 
 
 @routes.get("/pk_calibrator/collector/status")

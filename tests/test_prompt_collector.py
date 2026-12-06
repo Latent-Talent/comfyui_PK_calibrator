@@ -72,6 +72,18 @@ class CollectorTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.validate_config(dict(data, ratings=invalid))
 
+    def test_base_model_enum(self):
+        m = self.module
+        self.assertEqual(m.parse_base_models({
+            "BaseModel": ["Krea 2", "SDXL 1.0", "Anima", "Krea 2", None, " ", "bad,value"],
+            "ActiveBaseModel": ["Not the full catalog"],
+        }), ["Anima", "Krea 2", "SDXL 1.0"])
+        for invalid in (None, {}, {"BaseModel": []}, {"BaseModel": "Krea 2"}):
+            with self.assertRaises(ValueError):
+                m.parse_base_models(invalid)
+        with self.assertRaises(ValueError):
+            asyncio.run(m.fetch_base_models("evil.test"))
+
     def test_search_config(self):
         data = {"name": "Search", "api_key": "example-key"}
         self.assertEqual(self.module.validate_config(data)[0]["search_term"], "")

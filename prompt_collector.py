@@ -129,6 +129,31 @@ def publish(name, rows, kind="collected", metadata=None):
     return library().publish(name, rows, kind, metadata)
 
 
+def parse_base_models(data):
+    """Read the complete public enum, not just on-site generation models."""
+    values = data.get("BaseModel") if isinstance(data, dict) else None
+    if not isinstance(values, list):
+        raise ValueError("Invalid Civitai base-model list.")
+    models = sorted({v for v in values if isinstance(v, str) and v.strip() == v
+                     and 0 < len(v) <= 100 and "," not in v}, key=lambda v: (v.casefold(), v))
+    if not models:
+        raise ValueError("Civitai returned no base models.")
+    return models
+
+
+async def fetch_base_models(host):
+    if host not in HOSTS:
+        raise ValueError("Unsupported Civitai source.")
+    endpoint = "https://" + host + "/api/v1/enums"
+    # Public endpoint: never send a saved API key for model discovery.
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12),
+                                     headers={"Accept": "application/json"}) as session:
+        async with session.get(endpoint, allow_redirects=False) as response:
+            if response.status != 200:
+                raise RuntimeError("Civitai base-model list unavailable.")
+            return parse_base_models(await response.json())
+
+
 async def get_page(session, endpoint, params):
     for attempt in range(5):
         async with session.get(endpoint, params=params, allow_redirects=False) as response:

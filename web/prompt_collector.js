@@ -155,6 +155,7 @@ function openCollector() {
       @container (max-width:280px){.pk-prompt-collector .pk-set-row{grid-template-columns:minmax(0,1fr)}}
       .pk-prompt-collector .pk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:12px}
       .pk-prompt-collector label{display:flex;flex-direction:column;gap:5px}
+      .pk-prompt-collector label[hidden]{display:none!important}
       .pk-prompt-collector :is(input,select,textarea,button){font:inherit;min-width:0;margin:0;color:inherit}
       .pk-prompt-collector button{width:auto;min-height:30px;line-height:1.3;padding:6px 10px;border:1px solid var(--pk-primary);border-radius:5px;background:var(--pk-primary);color:var(--pk-primary-text);white-space:normal;overflow-wrap:anywhere}
       .pk-prompt-collector button:not(:disabled):hover{background:var(--pk-primary-hover)}
@@ -340,7 +341,44 @@ function openCollector() {
     const name = field(grid, "Set name", "input", session.name);
     name.maxLength = 80;
     const host = field(grid, "Source", "select", session.host, ["civitai.red", "civitai.com"]);
-    const model = field(grid, "Base model", "input", session.model);
+    const modelSelect = field(grid, "Base model", "select", "");
+    const modelSelectWrap = modelSelect.parentElement;
+    modelSelectWrap.hidden = true;
+    const model = field(grid, "Base model (manual)", "input", session.model);
+    fieldTip(model, help["Base model"]);
+    model.maxLength = 100;
+    const modelStatus = el("small", "", model.parentElement);
+    modelStatus.setAttribute("role", "status");
+    let modelRequestVersion = 0;
+    modelSelect.onchange = () => {
+        if (modelSelect.value) model.value = modelSelect.value;
+        model.parentElement.hidden = Boolean(modelSelect.value);
+        modelStatus.textContent = "";
+        remember();
+    };
+    async function loadBaseModels() {
+        const version = ++modelRequestVersion;
+        modelSelectWrap.hidden = true;
+        model.parentElement.hidden = false;
+        modelStatus.textContent = "Loading Civitai base models…";
+        try {
+            const result = await request("/collector/base_models?host=" + encodeURIComponent(host.value));
+            if (closed || version !== modelRequestVersion) return;
+            if (!Array.isArray(result.models) || !result.models.length) throw new Error("Empty model list.");
+            modelSelect.replaceChildren();
+            for (const value of result.models) {
+                const option = el("option", value, modelSelect); option.value = value;
+            }
+            const manual = el("option", "Other / enter manually", modelSelect); manual.value = "";
+            modelSelect.value = result.models.includes(model.value) ? model.value : "";
+            modelSelectWrap.hidden = false;
+            model.parentElement.hidden = Boolean(modelSelect.value);
+            modelStatus.textContent = "";
+        } catch (error) {
+            if (closed || version !== modelRequestVersion) return;
+            modelStatus.textContent = "Model list unavailable; enter the Civitai identifier manually.";
+        }
+    }
     const count = field(grid, "Unique prompt target", "input", session.count);
     count.type = "number"; count.min = 1; count.max = 10000; count.step = 1;
     fieldTip(count, help["Unique prompt target"] + " Civitai allows up to 10,000 prompts per collection.");
@@ -472,7 +510,7 @@ function openCollector() {
 
     let closed = false, busy = false, polling = false, lastCompleted;
     let lastState = {status:"idle"}, actionVersion = 0;
-    const inputs = [provider, name, host, model, count, sort, period, searchTerm, ...ratings, key, hfName, hfDataset, ...Object.values(hfFields)];
+    const inputs = [provider, name, host, modelSelect, model, count, sort, period, searchTerm, ...ratings, key, hfName, hfDataset, ...Object.values(hfFields)];
     const readRatings = () => ratings.reduce((mask, input) => input.checked ? mask | Number(input.value) : mask, 0);
     function remember() {
         Object.assign(session, {
@@ -654,7 +692,8 @@ function openCollector() {
     interaction.focus();
     const timer = setInterval(poll, 1000);
     updater.start();
-    loadSets(); loadCredential(); poll();
+    host.addEventListener("change", loadBaseModels);
+    loadBaseModels(); loadSets(); loadCredential(); poll();
 }
 
 app.registerExtension({
