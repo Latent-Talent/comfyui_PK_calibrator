@@ -62,7 +62,7 @@ function openCollector() {
     const modalHost=el("div","",document.body);
     modalHost.style.cssText="position:fixed;inset:0;z-index:10000;pointer-events:none";
     modalHost.setAttribute("role","dialog");modalHost.setAttribute("aria-modal","true");
-    modalHost.setAttribute("aria-label","Plato Keys Dataset Manager");
+    modalHost.setAttribute("aria-label","Latent-Talent PK Toolset");
     const shadow=modalHost.attachShadow({mode:"open"});
     const shade=el("div","",shadow);shade.className="pk-modal-shade";shade.setAttribute("aria-hidden","true");
     const d = dialog = el("dialog", "", shadow);
@@ -250,15 +250,15 @@ function openCollector() {
     probe.remove();
     if(color&&color.length>=3&&(color.length<4||Number(color[3])>0)){const [r,g,b]=color.map(Number);d.dataset.theme=(r*.299+g*.587+b*.114)>140?"light":"dark";}
     else d.dataset.theme=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
-    d.setAttribute("aria-label","Plato Keys Dataset Manager");
+    d.setAttribute("aria-label","Latent-Talent PK Toolset");
     const navigation=el("div","",d);navigation.className="pk-navigation";
     const header = el("header", "", navigation); header.className = "pk-modal-header";
-    el("h2", "Plato Keys — Dataset Manager", header);
+    el("h2", "Latent-Talent PK Toolset", header);
     const headerActions=el("div","",header);headerActions.className="pk-modal-actions";
     const updater=createUpdater(headerActions,{el,request});
     const close = el("button", "Close", headerActions); close.className="pk-secondary";close.onclick = () => d.close();
     const tabs = el("div", "", navigation); tabs.className = "pk-tabs";
-    tabs.setAttribute("role","tablist"); tabs.setAttribute("aria-label","Dataset Manager");
+    tabs.setAttribute("role","tablist"); tabs.setAttribute("aria-label","Latent-Talent PK Toolset");
     const buttons={}, panels={}, tabNames=["collect","process","review","prepare","calibrate"];
     for(const name of tabNames){
         const button=buttons[name]=el("button",name[0].toUpperCase()+name.slice(1),tabs);
@@ -682,12 +682,12 @@ function openCollector() {
 
 app.registerExtension({
     name: "PlatoKeys.PromptCollector",
-    commands: [{id: "platoKeys.datasetManager.open", label: "Dataset Manager", function: () => toggleCollector()}],
+    commands: [{id: "platoKeys.datasetManager.open", label: "Latent-Talent PK Toolset", function: () => toggleCollector()}],
     menuCommands: [{path: ["Plato Keys"], commands: ["platoKeys.datasetManager.open"]}],
     async setup(appInstance) {
         appInstance.extensionManager.registerSidebarTab({
             id: "plato-keys-dataset-manager", icon: "pi pi-database",
-            title: "Dataset Manager", tooltip: "Plato Keys Dataset Manager", type: "custom",
+            title: "Latent-Talent PK Toolset", tooltip: "Latent-Talent PK Toolset", type: "custom",
             // Current ComfyUI consumes the toggle when this returns true.
             // Do not activate a sidebar panel or disturb the currently open sidebar.
             onToggle: () => {
