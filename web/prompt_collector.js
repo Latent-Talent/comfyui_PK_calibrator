@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { createProcessPanel } from "./prompt_processor.js";
+import { createProcessPanel } from "./prompt_processor.js?v=2";
 import { createPreparePanel } from "./prompt_prepare.js?v=3";
 import { createReview } from "./prompt_review.js?v=4";
 import { createCalibrate } from "./prompt_calibrate.js";
@@ -206,6 +206,7 @@ function openCollector() {
       .pk-prompt-collector .pk-job-strip .pk-rewrite-toolbar{font-size:12px;padding:5px 8px}
       .pk-prompt-collector .pk-job-strip button{font-size:12px;padding:5px 8px}
       .pk-prompt-collector .pk-rewrite-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:8px;border:1px solid var(--border-color,#666);border-radius:6px}
+      .pk-prompt-collector .pk-rewrite-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
       .pk-prompt-collector .pk-rewrite-toolbar progress{display:block;height:8px;margin-top:5px}
       .pk-prompt-collector button.pk-rewrite-stop{background:transparent;border-color:var(--error-text,#d77);color:var(--error-text,#d77);font-weight:600;white-space:normal}
       @container (max-width:360px){.pk-prompt-collector .pk-rewrite-toolbar{grid-template-columns:minmax(0,1fr)}}

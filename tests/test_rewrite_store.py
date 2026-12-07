@@ -58,3 +58,19 @@ class RewriteStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.store.record("job",0,"success",1,{"prompt":"x"*32001})
         self.assertEqual(self.store.counts("job")["done"],0)
         self.assertEqual(self.lib.info()[0]["count"],0)
+
+    def test_cancel_with_committed_prompts_finalizes_output(self):
+        self.store.record("job",0,"success",1,{"prompt":"saved"})
+        result=self.store.cancel("job")
+        self.assertTrue(result["retained"])
+        self.assertEqual(self.store.list(),[])
+        self.assertEqual([r["prompt"] for r in self.lib.rows("output")],["saved"])
+        with self.assertRaises(ValueError):self.store.claim("job")
+
+    def test_cancel_empty_paused_job_releases_output_name(self):
+        with self.assertRaises(ValueError):self.store.cancel("job",False)
+        self.store.transition("job","paused","paused")
+        result=self.store.cancel("job",False)
+        self.assertFalse(result["retained"])
+        self.assertFalse(self.lib.exists("output"))
+        self.assertEqual(self.store.list(),[])

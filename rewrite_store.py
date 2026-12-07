@@ -133,6 +133,29 @@ class RewriteStore:
             db.execute("UPDATE datasets SET metadata=? WHERE id=?",(dump(metadata),job["dataset_id"]))
             return dict(name=job["name"],**counts)
 
+    def cancel(self,ident,allow_active=True):
+        """End a rewrite permanently; retain committed rows, remove an empty output."""
+        with self.lib.connect() as db:
+            db.execute("PRAGMA synchronous=FULL")
+            db.execute("BEGIN IMMEDIATE")
+            job=self._job(db,ident)
+            allowed=RESUMABLE+ACTIVE if allow_active else RESUMABLE
+            if job["status"] not in allowed:
+                raise ValueError("This rewrite cannot be cancelled.")
+            counts=self._counts(db,ident)
+            retained=bool(counts["saved_count"])
+            if retained:
+                message="Cancelled; saved prompts retained. Remaining edits will not run."
+                db.execute("UPDATE rewrite_jobs SET status='finalized',message=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",(message,ident))
+                metadata=dict(json.loads(job["report"]),rewrite_status="finalized",rewrite_count=counts["saved_count"],
+                              rewrite_changed=counts["changed"],rewrite_failed=counts["failed"],rewrite_total=job["total"])
+                db.execute("UPDATE datasets SET metadata=? WHERE id=?",(dump(metadata),job["dataset_id"]))
+            else:
+                # Empty datasets contain no memberships. Cascades remove the
+                # abandoned rewrite plan and release the name for a new job.
+                db.execute("DELETE FROM datasets WHERE id=?",(job["dataset_id"],))
+            return dict(name=job["name"],retained=retained,**counts)
+
     def counts(self,ident):
         with self.lib.connect() as db:
             return self._counts(db,ident)

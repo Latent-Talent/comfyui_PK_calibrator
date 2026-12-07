@@ -38,8 +38,12 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode,s
     const toolbarInfo=el("div","",rewriteToolbar);
     const toolbarStatus=el("div","",toolbarInfo);toolbarStatus.setAttribute("role","status");
     const toolbarProgress=el("progress","",toolbarInfo);toolbarProgress.max=1;toolbarProgress.value=0;
-    const cancel=el("button","Pause processing",rewriteToolbar);cancel.type="button";cancel.className="pk-rewrite-stop";cancel.disabled=true;
-    for(const button of [cancel,stop])tip(button,"Stop the current LLM rewrite and retain committed prompts. Preview results are not saved.");
+    const toolbarActions=el("div","",rewriteToolbar);toolbarActions.className="pk-rewrite-actions";
+    const pause=el("button","Pause processing",toolbarActions);pause.type="button";pause.className="pk-rewrite-stop";pause.disabled=true;
+    const cancel=el("button","Cancel",toolbarActions);cancel.type="button";cancel.className="pk-rewrite-stop";cancel.disabled=true;
+    const localCancel=el("button","Cancel",stop.parentElement);localCancel.type="button";localCancel.className="pk-rewrite-stop";localCancel.hidden=true;localCancel.disabled=true;
+    for(const button of [pause,stop])tip(button,"Pause the current rewrite and resume later. Committed prompts are retained.");
+    for(const button of [cancel,localCancel])tip(button,"Permanently stop this job. Saved prompts are kept; unsaved work is abandoned.");
     const examples=el("div","",details);examples.className="pk-scroll-list";examples.style.cssText="max-height:420px;overflow-y:auto;display:grid;gap:12px";
     const jobsBox=el("div","",box);jobsBox.hidden=true;
     el("h3","Saved rewrite jobs",jobsBox);
@@ -83,10 +87,15 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode,s
         lock(running);
         const stopping=cancelling||s.cancel_requested===true;
         rewriteToolbar.hidden=!running;
-        stop.hidden=!running;
-        for(const button of [cancel,stop]){
+        for(const button of [pause,stop]){
+            button.hidden=!running||s.mode!=="save";
             button.disabled=!running||stopping||s.status==="saving";
-            button.textContent=s.status==="saving"?"Finalizing…":stopping?"Stopping…":s.mode==="save"?"Pause processing":"Cancel preview";
+            button.textContent=s.status==="saving"?"Finalizing…":stopping?"Stopping…":"Pause processing";
+        }
+        for(const button of [cancel,localCancel]){
+            button.hidden=!running;
+            button.disabled=!running||stopping||s.status==="saving";
+            button.textContent=s.mode==="save"?"Cancel job":"Cancel preview";
         }
         toolbarStatus.textContent=(s.mode==="save"?"LLM rewrite":"LLM preview")+" · "+(s.done||0)+"/"+(s.total||0)+(s.mode==="save"?" · "+(s.saved_count||0)+" saved":"")+" · "+(stopping?"Stopping…":s.message||s.status);
         toolbarProgress.max=Math.max(1,s.total||0);toolbarProgress.value=s.done||0;
@@ -102,8 +111,10 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode,s
             el("strong","Modified",row);
             const b=el("p",pair.after,row);b.style.whiteSpace="pre-wrap";b.style.overflowWrap="anywhere";
         }
-        if(s.saved&&s.id+":"+s.status!==lastSaved){lastSaved=s.id+":"+s.status;onSaved();}
-        if(s.mode==="save"&&s.name&&!running)jobsBox.hidden=false;
+        if(s.mode==="save"&&!running&&s.id&&s.id+":"+s.status!==lastSaved){
+            lastSaved=s.id+":"+s.status;onSaved();
+            void loadJobs(true);
+        }
     }
     async function loadJobs(force=false){
         if(closed||(!force&&Date.now()-lastJobsRead<3000))return;
@@ -133,6 +144,16 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode,s
                     try{const s=await request("/rewrite/resume",{id:job.id});if(!closed)render(s);}
                     catch(e){if(!closed){lock(false);jobsError.textContent=e.message;}}
                     finally{starting=false;await loadJobs(true);}
+                };
+                const abandon=el("button","Cancel job",actions);abandon.className="pk-rewrite-stop";abandon.disabled=active||externalDisabled;
+                tip(abandon,"Permanently cancel the remaining work. Saved prompts become a usable set; empty output is removed.");
+                abandon.onclick=async()=>{
+                    if(active||starting||externalDisabled||cancelling)return;
+                    if(!confirm("Cancel "+job.name+" permanently? Saved prompts will be retained; remaining work cannot be resumed."))return;
+                    cancelling=true;version++;lock(true);jobsError.textContent="";
+                    try{const s=await request("/rewrite/cancel",{id:job.id,action:"cancel",confirm:true});if(!closed){render(s);onSaved();}}
+                    catch(e){if(!closed)jobsError.textContent=e.message;}
+                    finally{cancelling=false;if(!closed){lock(false);await loadJobs(true);poll();}}
                 };
                 if(job.saved_count){
                     const finalize=el("button","Finalize saved prompts",actions);finalize.disabled=active||externalDisabled;
@@ -170,13 +191,14 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode,s
         }catch(e){if(!closed){lock(false);hint.textContent="Rewrite not started: "+e.message;}}
         finally{starting=false;}
     }
-    async function cancelCurrent(){
+    async function cancelCurrent(action){
         if(cancelling||!["queued","running"].includes(currentState.status)||currentState.cancel_requested)return;
+        if(action==="cancel"&&currentState.mode==="save"&&!confirm("Cancel this rewrite permanently? Saved prompts will be retained; remaining work cannot be resumed."))return;
         cancelling=true;version++;
         const id=currentState.id;
         render(currentState);
         try{
-            const state=await request("/rewrite/cancel",{id});
+            const state=await request("/rewrite/cancel",{id,action,confirm:action==="cancel"});
             cancelling=false;
             if(!closed){render(state);await loadJobs(true);}
         }catch(e){
@@ -184,7 +206,8 @@ export function createRewrite(parent,{el,field,request,onActive,onSaved,onMode,s
             if(!closed){render(currentState);hint.textContent="Stop failed: "+e.message;toolbarStatus.textContent=hint.textContent;}
         }
     }
-    cancel.onclick=stop.onclick=cancelCurrent;
+    pause.onclick=stop.onclick=()=>cancelCurrent("pause");
+    cancel.onclick=localCancel.onclick=()=>cancelCurrent("cancel");
     remember();if(enabled.checked)loadModels();
     timer=setInterval(poll,1000);poll();
     return {enabled:()=>enabled.checked,setMode,run,setDisabled(value){externalDisabled=value;lock(active);},close(){closed=true;clearInterval(timer);}};

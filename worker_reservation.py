@@ -10,13 +10,15 @@ log=logging.getLogger(__name__)
 
 
 class WorkerReservation:
-    def __init__(self, queue, interrupt):
+    def __init__(self, queue, interrupt, interrupt_exception=None):
         # Fail closed on incompatible implementations, rather than running GPU
         # work in an unrelated thread or racing an active workflow.
         if not all(hasattr(queue,k) for k in ("mutex","not_empty","queue","get","currently_running")):
             raise RuntimeError("Unsupported ComfyUI prompt queue implementation.")
         self.queue=queue
         self.interrupt=interrupt
+        # ComfyUI's interruption is a BaseException, not an Exception.
+        self.handled_errors=(Exception,) if interrupt_exception is None else (Exception, interrupt_exception)
         self.original_get=queue.get
         self.pending=None
         self.running=None
@@ -66,8 +68,9 @@ class WorkerReservation:
         # enqueued, inspected, or removed while the sole worker is reserved.
         try:
             work()
-        except Exception as exc:
-            log.exception("Dataset Manager reserved worker task failed")
+        except self.handled_errors as exc:
+            if isinstance(exc, Exception):
+                log.exception("Dataset Manager reserved worker task failed")
             try:
                 on_error(exc)
             except Exception:

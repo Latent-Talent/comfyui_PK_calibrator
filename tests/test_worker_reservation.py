@@ -62,3 +62,18 @@ class ReservationTests(unittest.TestCase):
             release.set();worker.join(2)
         self.assertEqual(self.interrupts,[False,True,False])
         self.assertEqual(self.q.get(timeout=0),("workflow",0))
+
+    def test_native_interrupt_base_exception_releases_worker_and_notifies_job(self):
+        class NativeInterrupt(BaseException): pass
+        q=FakeQueue()
+        interrupts=[]
+        gate=WorkerReservation(q,interrupts.append,NativeInterrupt)
+        errors=[]
+        def work(): raise NativeInterrupt()
+        gate.submit("job",work,errors.append)
+        self.assertIsNone(q.get(timeout=0))
+        self.assertIsInstance(errors[0],NativeInterrupt)
+        self.assertFalse(gate.busy())
+        self.assertEqual(interrupts,[False,False])
+        q.queue.append("workflow")
+        self.assertEqual(q.get(timeout=0),("workflow",0))

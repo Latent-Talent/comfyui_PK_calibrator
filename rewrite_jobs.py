@@ -27,7 +27,8 @@ log=logging.getLogger(__name__)
 reservation=None
 try:
     # Custom nodes are initialized before the native prompt worker starts.
-    reservation=WorkerReservation(PromptServer.instance.prompt_queue,mm.interrupt_current_processing)
+    reservation=WorkerReservation(PromptServer.instance.prompt_queue,mm.interrupt_current_processing,
+                                  mm.InterruptProcessingException)
 except Exception:
     log.exception("Dataset Manager could not reserve the native worker; LLM rewriting is unavailable")
 
@@ -87,18 +88,30 @@ def update(job,**changes):
     with guard: job["state"].update(changes)
 
 def finish(job,status,message,**changes):
-    if job["mode"]=="save":
-        durable="paused" if status=="cancelled" else status
-        try:
-            store.transition(job["state"]["id"],durable,message)
-            changes.update(store.counts(job["state"]["id"]))
-            changes["saved"]=job["name"]
-        except Exception:
-            log.exception("Could not update durable rewrite status")
-            status="error"
-            message="Could not update job status; committed prompts remain in SQLite. Restart ComfyUI to recover."
+    # Serialize the terminal transition against pause/cancel requests. Never
+    # report a finished state before the durable transaction has completed.
     with guard:
-        job["state"].update(status=status,message=message,cancel_requested=False,**changes)
+        if job["state"]["status"] in TERMINAL:
+            return
+        if job["mode"]=="save":
+            ident=job["state"]["id"]
+            try:
+                if job.get("stop_action")=="cancel":
+                    result=store.cancel(ident)
+                    changes.update({k:v for k,v in result.items() if k not in ("name","retained")})
+                    changes["saved"]=job["name"] if result["retained"] else None
+                    status="cancelled"
+                    message="Cancelled; saved prompts retained as a finished set." if result["retained"] else "Cancelled; no prompts were saved."
+                else:
+                    status="paused" if status=="cancelled" else status
+                    store.transition(ident,status,message)
+                    changes.update(store.counts(ident))
+                    changes["saved"]=job["name"]
+            except Exception:
+                log.exception("Could not update durable rewrite status")
+                status="error"
+                message="Could not update job status; committed prompts remain in SQLite. Restart ComfyUI to recover."
+        job["state"].update(status=status,message=message,cancel_requested=False,stop_action=None,**changes)
         job["rows"]=None
         job["cfg"]=None
 
@@ -126,6 +139,7 @@ def generate_one(job,clip,row,index,previous_attempts,recent):
             update(job,message=f"Retrying prompt {index+1} · attempt {previous_attempts+attempt+1} · {token_budget} tokens.")
         result=TextGenerateV2.execute(clip=clip,prompt=prompt,max_length=token_budget,sampling_mode=sampling,
             thinking=False,use_default_template=True,mtp=cfg["mtp"],system_prompt=SYSTEM)
+        if job["cancel"].is_set(): return None,attempt+1,"cancelled",token_budget
         try:
             modified=parse_result(result[0])
             return modified,attempt+1,None,token_budget
@@ -232,9 +246,10 @@ def reserved_work(job):
 
 
 def reservation_error(job,exc):
+    interrupted=job["cancel"].is_set() or isinstance(exc,mm.InterruptProcessingException)
     if job["state"]["status"] not in TERMINAL:
-        finish(job,"cancelled" if job["cancel"].is_set() else "error",
-               ("Paused; saved prompts are retained." if job["mode"]=="save" else "Preview cancelled.") if job["cancel"].is_set() else
+        finish(job,"cancelled" if interrupted else "error",
+               ("Paused; saved prompts are retained." if job["mode"]=="save" else "Preview cancelled.") if interrupted else
                "Native model loading or generation failed. Committed prompts, if any, are retained. See ComfyUI console.")
 
 @routes.get("/pk_calibrator/rewrite/models")
@@ -246,6 +261,7 @@ async def status_route(request): return web.json_response(snapshot())
 def queue_job(job,ident):
     global active
     job["cancel"]=threading.Event()
+    job["stop_action"]=None
     counts=job.get("counts") or dict(done=0,changed=0,saved_count=0,failed=0,kept=0,pending=job["total"])
     job["state"]=dict(id=ident,status="queued",mode=job["mode"],name=job["name"],
         total=job["total"],examples=[],selection=job["report"]["selection"],
@@ -339,16 +355,47 @@ async def finalize_route(request):
 async def cancel_route(request):
     try:
         data=await request.json() if request.can_read_body else {}
-        if not isinstance(data,dict): raise ValueError("Invalid cancellation request.")
-    except (ValueError,TypeError):
-        return web.json_response({"error":"Invalid cancellation request."},status=400)
-    with guard:
-        job=active
-        if not job or job["state"]["status"] in TERMINAL|{"saving"}: return web.json_response(snapshot())
-        ident=job["state"]["id"]
-        if data.get("id") is not None and data["id"]!=ident:
+        if not isinstance(data,dict): raise ValueError("Invalid stop request.")
+        action=data.get("action","pause")
+        if action not in ("pause","cancel"): raise ValueError("Invalid stop action.")
+        if action=="cancel" and data.get("confirm") is not True:
+            raise ValueError("Confirm permanent cancellation.")
+        requested=data.get("id")
+        if requested is not None and not isinstance(requested,str): raise ValueError("Invalid rewrite ID.")
+    except (ValueError,TypeError) as exc:
+        return web.json_response({"error":str(exc)},status=400)
+    async with lock:
+        with guard:
+            job=active
+            running=job is not None and job["state"]["status"] not in TERMINAL|{"saving"}
+            if running and (requested is None or requested==job["state"]["id"]):
+                ident=job["state"]["id"]
+                if job["mode"]=="preview": action="cancel"
+                job["stop_action"]=action
+                job["cancel"].set()
+                update(job,message="Cancellation requested." if action=="cancel" else "Pause requested.",
+                       cancel_requested=True,stop_action=action)
+            else:
+                ident=None
+        if ident is not None:
+            if reservation is not None and reservation.cancel(ident)=="pending":
+                await asyncio.to_thread(finish,job,"cancelled","Paused; saved prompts are retained." if job["mode"]=="save" else "Preview cancelled.")
+            return web.json_response(snapshot())
+        if action=="cancel" and requested is not None:
+            # A paused/partial job can be permanently cancelled without
+            # re-acquiring the GPU. Refuse cancellation during finalization.
+            try:
+                if store is None: raise ValueError("Rewrite storage unavailable.")
+                result=await asyncio.to_thread(store.cancel,requested,False)
+                with guard:
+                    if active and active["state"]["id"]==requested:
+                        active["state"].update(status="cancelled",cancel_requested=False,stop_action=None,
+                            saved=result["name"] if result["retained"] else None,
+                            message="Cancelled; saved prompts retained as a finished set." if result["retained"] else "Cancelled; no prompts were saved.",
+                            **{k:v for k,v in result.items() if k not in ("name","retained")})
+                return web.json_response(snapshot())
+            except (ValueError,OSError) as exc:
+                return web.json_response({"error":str(exc)},status=400)
+        if running and requested is not None:
             return web.json_response({"error":"The active rewrite changed. Refresh its status."},status=409)
-        job["cancel"].set(); update(job,message="Pause requested.",cancel_requested=True)
-    if reservation is not None and reservation.cancel(ident)=="pending":
-        await asyncio.to_thread(finish,job,"cancelled","Paused; saved prompts are retained." if job["mode"]=="save" else "Preview cancelled.")
-    return web.json_response(snapshot())
+        return web.json_response(snapshot())
