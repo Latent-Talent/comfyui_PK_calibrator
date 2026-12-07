@@ -82,6 +82,17 @@ function attach(node) {
                     canNext:Number(position.value)<2147483647};
             },
             move,
+            generate: async () => {
+                const requested = JSON.stringify(selection(node));
+                await sync();
+                if (state.removed || !state.current || !token.value ||
+                    state.key !== requested || JSON.stringify(selection(node)) !== requested)
+                    throw Error("Prompt selection changed or is unavailable. Try again.");
+                // Use ComfyUI's native queue path: one run, including session edits,
+                // validation, and normal control-after-generate behavior.
+                const queued = await app.queuePrompt(0, 1);
+                if (queued === false) throw Error("Workflow was not queued. Check ComfyUI for errors.");
+            },
             request: data => request("/review/image", data),
             onClose: () => {state.viewer = null;}
         });

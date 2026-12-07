@@ -22,10 +22,12 @@ function installStyle() {
         .pk-node-image-viewer button:disabled{opacity:.5;cursor:default}
         .pk-node-image-viewer [hidden]{display:none!important}
         .pk-node-image-viewer .pk-review-text{user-select:text}
+        .pk-node-image-viewer .pk-review-lightbox-controls{grid-template-columns:minmax(0,1fr) auto auto minmax(0,1fr)}
+        .pk-node-image-viewer .pk-generate-prompt{background:#246a9c;color:#fff;border-color:#246a9c;white-space:normal}
     `;
 }
 
-export function openPromptImageViewer({get, move, request, onClose}) {
+export function openPromptImageViewer({get, move, request, generate, onClose}) {
     installStyle();
     const host = el("div", "", document.body, "pk-node-image-viewer");
     const dialog = el("dialog", "", host, "pk-review-lightbox");
@@ -43,8 +45,11 @@ export function openPromptImageViewer({get, move, request, onClose}) {
     const footer = el("div", "", body, "pk-review-lightbox-controls");
     const back = el("button", "Previous", footer);
     const dismiss = el("button", "Close", footer); dismiss.autofocus = true;
+    const run = el("button", "Generate prompt", footer, "pk-generate-prompt");
+    run.title = "Queue one run of the current ComfyUI workflow with the selected prompt.";
     const forward = el("button", "Next", footer);
-    let revision = 0, closed = false, navigating = false, previousKey = null;
+    let revision = 0, closed = false, navigating = false, generating = false, previousKey = null;
+    let queueStatus = "";
     const alive = () => !closed && dialog.open;
     function close() {
         if (closed) return;
@@ -55,9 +60,12 @@ export function openPromptImageViewer({get, move, request, onClose}) {
     async function refresh() {
         if (!alive()) return;
         const row = get();
-        back.disabled = navigating || !row || !row.canPrevious;
-        forward.disabled = navigating || !row || !row.canNext;
-        navigation.textContent = row ? "Prompt " + row.index + " / " + row.total + " · " + row.dataset : "Loading prompt…";
+        back.disabled = generating || navigating || !row || !row.canPrevious;
+        forward.disabled = generating || navigating || !row || !row.canNext;
+        run.disabled = generating || navigating || !row || typeof generate !== "function";
+        run.textContent = generating ? "Queuing…" : "Generate prompt";
+        navigation.textContent = (row ? "Prompt " + row.index + " / " + row.total + " · " + row.dataset : "Loading prompt…")
+            + (queueStatus ? " · " + queueStatus : "");
         heading.textContent = row?.edited ? "Current prompt · Edited (session only)" : "Current prompt";
         const value = row?.text ?? "";
         if (text.textContent !== value) text.textContent = value;
@@ -88,14 +96,29 @@ export function openPromptImageViewer({get, move, request, onClose}) {
         } catch (error) { if (valid()) message.textContent = error.message || "Image lookup failed."; }
     }
     async function navigate(direction) {
-        if (!alive() || navigating) return;
-        navigating = true;
-        back.disabled = forward.disabled = true;
+        if (!alive() || navigating || generating) return;
+        navigating = true; queueStatus = "";
+        back.disabled = forward.disabled = run.disabled = true;
         try { await move(direction); }
         finally { navigating = false; void refresh(); }
     }
     back.onclick = () => navigate(-1);
     forward.onclick = () => navigate(1);
+    run.onclick = async () => {
+        if (!alive() || run.disabled || generating || navigating) return;
+        generating = true;
+        queueStatus = "Submitting workflow…";
+        void refresh();
+        try {
+            await generate();
+            queueStatus = "Workflow queued.";
+        } catch (error) {
+            queueStatus = error?.message || "Unable to queue workflow.";
+        } finally {
+            generating = false;
+            void refresh();
+        }
+    };
     dismiss.onclick = close;
     let backdropDown = false;
     dialog.addEventListener("pointerdown", e => {backdropDown = e.target === dialog;});
