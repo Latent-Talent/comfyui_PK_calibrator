@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { openPromptImageViewer } from "./prompt_set_image_viewer.js?v=2";
+import { openPromptImageViewer } from "./prompt_set_image_viewer.js?v=3";
 
 const fields = ["prompt_set", "position", "order", "start", "end", "boundary", "stride", "seed"];
 const nodes = new Set();
@@ -78,6 +78,7 @@ function attach(node) {
                 const row = state.current;
                 return {dataset:row.dataset,index:row.index,total:row.total,imageId:row.imageId,
                     text:String(preview.inputEl?.value ?? preview.value ?? ""),
+                    ordinal:row.ordinal,membershipToken:row.editKey,
                     edited:state.edits.has(row.editKey),canPrevious:Number(position.value)>0,
                     canNext:Number(position.value)<2147483647};
             },
@@ -92,6 +93,15 @@ function attach(node) {
                 // validation, and normal control-after-generate behavior.
                 const queued = await app.queuePrompt(0, 1);
                 if (queued === false) throw Error("Workflow was not queued. Check ComfyUI for errors.");
+            },
+            remove: async row => {
+                if(!state.current||state.current.editKey!==row.membershipToken||
+                    state.key!==JSON.stringify(selection(node)))throw Error("Prompt selection changed. Try again.");
+                const result=await request("/review/delete",{dataset:row.dataset,ordinal:row.ordinal,
+                    membership_token:row.membershipToken,confirm:true});
+                await state.onDatasetChange(result);
+                window.dispatchEvent(new CustomEvent("pk:membership-deleted",{detail:{...result,source:state}}));
+                return result;
             },
             request: data => request("/review/image", data),
             onClose: () => {state.viewer = null;}
@@ -135,9 +145,10 @@ function attach(node) {
                 if (typeof body.prompt !== "string" || typeof body.token !== "string")
                     throw Error("Invalid prompt lookup response");
                 // Stable per saved membership and original text, independent of cycle position/order.
-                const editKey = JSON.stringify([data.prompt_set, body.index, body.prompt]);
+                if(typeof body.membership_token!=="string")throw Error("Missing membership identity. Update the backend.");
+                const editKey = body.membership_token;
                 state.current = {editKey, original:body.prompt, dataset:data.prompt_set,
-                    index:body.index, total:body.total, imageId:body.civitai_image_id};
+                    index:body.index, total:body.total, imageId:body.civitai_image_id,ordinal:body.ordinal};
                 assign(preview, state.edits.get(editKey) ?? body.prompt);
                 assign(token, body.token);
                 mark(body.index + " / " + body.total);
@@ -158,6 +169,37 @@ function attach(node) {
     preview.serializeValue = async () => { await sync(); return String(preview.inputEl?.value ?? preview.value ?? ""); };
     token.serializeValue = async () => { await sync(); return token.value; };
 
+    state.onDatasetChange = async result => {
+        if(state.removed)return;
+        const data=selection(node);
+        if(data?.prompt_set!==result.dataset){state.edits.delete(result.membership_token);return;}
+        const prior=state.current;
+        if(prior?.editKey===result.membership_token){
+            state.current=null; // Do not re-capture the deleted session edit.
+        }else capture();
+        state.edits.delete(result.membership_token);
+        const total=result.remaining;
+        if(total>0){
+            const startWidget=node.widgets.find(w=>w.name==="start");
+            const endWidget=node.widgets.find(w=>w.name==="end");
+            startWidget.value=Math.min(data.start,total);
+            if(data.end>0)endWidget.value=Math.min(data.end,total);
+            // Keep the same cycle position so the following prompt slides
+            // into place. At the end of a simple sequential range, step back.
+            if(prior?.editKey===result.membership_token&&data.stride===1&&
+                ((data.order==="forward"&&prior.index===(data.end||prior.total))||
+                 (data.order==="reverse"&&prior.index===data.start))){
+                position.value=Math.max(0,data.position-1);
+            }
+        }
+        node.setDirtyCanvas?.(true,true);
+        await sync(true);
+        if(total===0)state.viewer?.close();
+    };
+    const datasetChanged=event=>{
+        if(event.detail&&event.detail.source!==state)void state.onDatasetChange(event.detail);
+    };
+    window.addEventListener("pk:membership-deleted",datasetChanged);
     state.check = () => { void sync(); };
     for (const name of fields) {
         const widget = node.widgets.find(w => w.name === name);
@@ -182,6 +224,7 @@ function attach(node) {
     const removed = node.onRemoved;
     node.onRemoved = function (...args) {
         state.removed = true;
+        window.removeEventListener("pk:membership-deleted",datasetChanged);
         state.controller?.abort(); state.viewer?.close(); state.edits.clear();
         nodes.delete(state);
         if (!nodes.size && timer !== null) { clearInterval(timer); timer = null; }

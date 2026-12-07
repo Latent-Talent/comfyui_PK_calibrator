@@ -1,4 +1,4 @@
-import {imageLightboxCSS} from "./image_lightbox_style.js?v=2";
+import {imageLightboxCSS} from "./image_lightbox_style.js?v=3";
 import {installImageSwipe} from "./image_lightbox_swipe.js";
 
 function el(tag, text, parent, className) {
@@ -27,7 +27,7 @@ function installStyle() {
     `;
 }
 
-export function openPromptImageViewer({get, move, request, generate, onClose}) {
+export function openPromptImageViewer({get, move, request, generate, remove, onClose}) {
     installStyle();
     const host = el("div", "", document.body, "pk-node-image-viewer");
     const dialog = el("dialog", "", host, "pk-review-lightbox");
@@ -45,10 +45,13 @@ export function openPromptImageViewer({get, move, request, generate, onClose}) {
     run.title = "Queue one run of the current ComfyUI workflow with the selected prompt.";
     const forward = el("button", "Next", controls);
     const prompt = el("div", "", body, "pk-review-lightbox-prompt");
-    const heading = el("strong", "Current prompt", prompt);
+    const promptHeader=el("div","",prompt,"pk-lightbox-prompt-header");
+    const heading = el("strong", "Current prompt", promptHeader);
+    const deleteButton=el("button","Delete",promptHeader,"pk-delete-prompt");
+    deleteButton.title="Delete this prompt from this dataset only.";
     const text = el("p", "", prompt, "pk-review-text");
     el("p", "The current prompt may differ from the original image after editing or rewriting.", prompt, "pk-review-lightbox-note");
-    let revision = 0, closed = false, navigating = false, generating = false, previousKey = null;
+    let revision = 0, closed = false, navigating = false, generating = false, deleting = false, previousKey = null;
     let queueStatus = "";
     const alive = () => !closed && dialog.open;
     function close() {
@@ -60,9 +63,11 @@ export function openPromptImageViewer({get, move, request, generate, onClose}) {
     async function refresh() {
         if (!alive()) return;
         const row = get();
-        back.disabled = generating || navigating || !row || !row.canPrevious;
-        forward.disabled = generating || navigating || !row || !row.canNext;
-        run.disabled = generating || navigating || !row || typeof generate !== "function";
+        const busy=generating||navigating||deleting;
+        back.disabled = busy || !row || !row.canPrevious;
+        forward.disabled = busy || !row || !row.canNext;
+        run.disabled = busy || !row || typeof generate !== "function";
+        deleteButton.disabled=busy||!row?.membershipToken||typeof remove!=="function";
         run.textContent = generating ? "Queuing…" : "Generate prompt";
         navigation.textContent = (row ? "Prompt " + row.index + " / " + row.total + " · " + row.dataset : "Loading prompt…")
             + (queueStatus ? " · " + queueStatus : "");
@@ -96,9 +101,9 @@ export function openPromptImageViewer({get, move, request, generate, onClose}) {
         } catch (error) { if (valid()) message.textContent = error.message || "Image lookup failed."; }
     }
     async function navigate(direction) {
-        if (!alive() || navigating || generating) return;
+        if (!alive() || navigating || generating || deleting) return;
         navigating = true; queueStatus = "";
-        back.disabled = forward.disabled = run.disabled = true;
+        back.disabled = forward.disabled = run.disabled = deleteButton.disabled = true;
         try { await move(direction); }
         finally { navigating = false; void refresh(); }
     }
@@ -119,14 +124,25 @@ export function openPromptImageViewer({get, move, request, generate, onClose}) {
             void refresh();
         }
     };
+    deleteButton.onclick=async()=>{
+        if(!alive()||deleteButton.disabled)return;
+        const row=get();
+        if(!row||!confirm("Delete this prompt from "+JSON.stringify(row.dataset)+"?\n\nThis removes it from this dataset only, not Civitai or other datasets. This cannot be undone."))return;
+        deleting=true;queueStatus="Deleting prompt…";void refresh();
+        try{
+            await remove(row);
+            queueStatus="Prompt deleted.";
+        }catch(error){queueStatus=error?.message||"Deletion failed.";}
+        finally{deleting=false;void refresh();}
+    };
     installImageSwipe(media, direction => {const button = direction < 0 ? back : forward; if (!button.disabled) button.click();});
     let backdropDown = false;
     dialog.addEventListener("pointerdown", e => {backdropDown = e.target === dialog;});
     dialog.addEventListener("pointercancel", () => {backdropDown = false;});
-    dialog.addEventListener("click", e => {if (e.target === dialog && backdropDown) close(); backdropDown = false;});
+    dialog.addEventListener("click", e => {if (e.target === dialog && backdropDown && !deleting) close(); backdropDown = false;});
     for (const type of ["keydown","keypress","keyup","copy","cut","paste"])
         dialog.addEventListener(type, e => e.stopPropagation());
-    dialog.addEventListener("cancel", e => {e.preventDefault(); close();});
+    dialog.addEventListener("cancel", e => {e.preventDefault(); if(!deleting)close();});
     dialog.addEventListener("close", close);
     try { dialog.showModal(); } catch { close(); return null; }
     void refresh();

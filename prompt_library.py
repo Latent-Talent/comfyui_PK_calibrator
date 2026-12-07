@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 import json
+import hashlib
 import os
 import re
 import sqlite3
@@ -179,6 +180,43 @@ class PromptLibrary:
                 result.append(entry)
             return result
 
+    @staticmethod
+    def membership_identity(row):
+        # Ordinals are immutable and may be sparse (especially finalized
+        # rewrites). A position in a sorted/filtered list is not an identity.
+        payload = [row["dataset_id"], row["ordinal"], row["membership_rowid"],
+                   row["prompt_id"], row["text"], row["metadata"]]
+        return {"ordinal": row["ordinal"],
+                "membership_token": hashlib.sha256(dump(payload).encode("utf-8")).hexdigest()}
+
+    def delete_membership(self,name,ordinal,membership_token):
+        """Delete precisely the displayed membership, not shared prompt text."""
+        validate_name(name)
+        if type(ordinal) is not int or ordinal<0 or not isinstance(membership_token,str) or not re.fullmatch(r"[0-9a-f]{64}",membership_token):
+            raise ValueError("Invalid membership identity. Refresh the viewer.")
+        self.migrate()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            ds=db.execute("""SELECT d.id,j.status FROM datasets d
+                LEFT JOIN rewrite_jobs j ON j.dataset_id=d.id WHERE d.name=?""",(name,)).fetchone()
+            if ds is None:
+                raise ValueError("Dataset no longer exists. Refresh the viewer.")
+            if ds["status"] not in (None,"complete","finalized"):
+                raise ValueError("Finalize or complete the rewrite before deleting individual prompts.")
+            row=db.execute("""SELECT m.dataset_id,m.ordinal,m.rowid AS membership_rowid,
+                m.prompt_id,p.text,m.metadata FROM memberships m JOIN prompts p ON p.id=m.prompt_id
+                WHERE m.dataset_id=? AND m.ordinal=?""",(ds["id"],ordinal)).fetchone()
+            if row is None or self.membership_identity(row)["membership_token"]!=membership_token:
+                raise ValueError("Prompt changed or was already deleted. Refresh the viewer.")
+            db.execute("DELETE FROM memberships WHERE dataset_id=? AND ordinal=?",(ds["id"],ordinal))
+            db.execute("""DELETE FROM prompts WHERE id=? AND NOT EXISTS
+                (SELECT 1 FROM memberships WHERE prompt_id=?)""",(row["prompt_id"],row["prompt_id"]))
+            remaining=db.execute("SELECT count(*) FROM memberships WHERE dataset_id=?",(ds["id"],)).fetchone()[0]
+            # Preserve the set even when empty, and do not renumber other
+            # memberships or invalidate their identities/rewrite provenance.
+            return dict(deleted=True,dataset=name,remaining=remaining,
+                        ordinal=ordinal,membership_token=membership_token)
+
     def delete(self,name):
         """Remove one set and its unreferenced prompt texts in one transaction.
 
@@ -252,7 +290,7 @@ class PromptLibrary:
             if missing:raise ValueError("Saved prompt set no longer exists: "+", ".join(sorted(missing)))
             yield db,names
 
-    def review_rows(self,db,names,order="stored"):
+    def review_rows(self,db,names,order="stored",*,include_membership=False):
         """Stream memberships in the requested global order without loading all into RAM."""
         from .processing.pipeline import popularity
         db.create_function("pk_review_popularity",1,lambda raw:popularity(json.loads(raw)),deterministic=True)
@@ -263,11 +301,16 @@ class PromptLibrary:
                   "longest":"pk_review_length(p.text) DESC,d.name,m.ordinal"}
         if order not in ordering:raise ValueError("Invalid review sort.")
         marks=",".join("?" for _ in names)
-        for r in db.execute("""SELECT p.text,m.metadata,d.name,d.kind
+        for r in db.execute("""SELECT p.text,m.metadata,d.name,d.kind,m.dataset_id,m.ordinal,m.rowid AS membership_rowid,m.prompt_id,j.status AS rewrite_status
             FROM memberships m JOIN prompts p ON m.prompt_id=p.id
             JOIN datasets d ON d.id=m.dataset_id
+            LEFT JOIN rewrite_jobs j ON j.dataset_id=d.id
             WHERE d.name IN ("""+marks+") ORDER BY "+ordering[order],names):
-            yield dict(json.loads(r["metadata"]),prompt=r["text"],input_set=r["name"],dataset_kind=r["kind"])
+            row=dict(json.loads(r["metadata"]),prompt=r["text"],input_set=r["name"],dataset_kind=r["kind"])
+            if include_membership:
+                yield row,dict(self.membership_identity(r),can_delete=r["rewrite_status"] in (None,"complete","finalized"))
+            else:
+                yield row
 
     def export(self,name):
         rows=self.rows(name)

@@ -9,7 +9,10 @@ export const imageLightboxCSS = `
       .pk-prompt-collector :is(.pk-review-lightbox-controls,.pk-review-lightbox-head) button:first-child{grid-column:1;justify-self:start}
       .pk-prompt-collector :is(.pk-review-lightbox-controls,.pk-review-lightbox-head) button:last-child{grid-column:3;justify-self:end}
       .pk-prompt-collector :is(.pk-review-lightbox-controls,.pk-review-lightbox-head) button{font-size:12px;min-height:36px;padding:6px 12px;white-space:normal}
-      .pk-prompt-collector .pk-review-lightbox-controls .pk-generate-prompt{grid-column:2;justify-self:center}
+      .pk-prompt-collector .pk-review-lightbox-controls :is(.pk-generate-prompt,.pk-delete-prompt){grid-column:2;justify-self:center}
+      .pk-prompt-collector .pk-lightbox-prompt-header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+      .pk-prompt-collector button.pk-delete-prompt{color:var(--pk-error,#e88);border:1px solid var(--pk-error,#e88);background:transparent;border-radius:5px;padding:6px 12px;font-size:12px;min-height:36px}
+      @media(pointer:coarse){.pk-prompt-collector button.pk-delete-prompt{min-height:44px}}
       @media (pointer:coarse){.pk-prompt-collector .pk-review-lightbox-controls button{min-height:44px;padding:8px 12px}}
       .pk-prompt-collector .pk-review-lightbox-status{color:var(--pk-muted);font-size:12px;margin:0;min-width:0;overflow-wrap:anywhere}
       .pk-prompt-collector .pk-review-lightbox-body>.pk-review-lightbox-status:first-of-type{grid-area:1/1;max-height:3em;overflow:auto}

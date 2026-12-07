@@ -55,14 +55,14 @@ def load_prompt(lib, name, position, order="forward", start=1, end=0,
         dsid = dataset["id"]
         total = db.execute("SELECT count(*) FROM memberships WHERE dataset_id=?", (dsid,)).fetchone()[0]
         index, size = select_index(total, position, order, start, end, seed, boundary, stride)
-        row = db.execute("""SELECT p.text, m.metadata FROM memberships m JOIN prompts p ON p.id=m.prompt_id
+        row = db.execute("""SELECT p.text, m.metadata,m.dataset_id,m.ordinal,m.rowid AS membership_rowid,m.prompt_id FROM memberships m JOIN prompts p ON p.id=m.prompt_id
             WHERE m.dataset_id=? ORDER BY m.ordinal LIMIT 1 OFFSET ?""", (dsid, index - 1)).fetchone()
         if row is None:
             raise ValueError("The selected prompt no longer exists.")
         result = (row["text"], index, total, size, name)
         if include_metadata:
             import json
-            return result, json.loads(row["metadata"])
+            return result, dict(json.loads(row["metadata"]), **lib.membership_identity(row))
         return result
 
 

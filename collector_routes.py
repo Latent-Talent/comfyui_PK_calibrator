@@ -237,7 +237,8 @@ async def prompt_set_preview(request):
         image_id = civitai_preview.image_id(metadata.get("image_id")) if civitai_preview.is_reference(metadata) else None
         return web.json_response(dict(prompt=result[0], index=result[1], total=result[2],
                                       range_count=result[3], token=preview_token(result, *args),
-                                      civitai_image_id=image_id),
+                                      civitai_image_id=image_id, ordinal=metadata["ordinal"],
+                                      membership_token=metadata["membership_token"]),
                                  headers={"Cache-Control": "no-store"})
     except (ValueError, TypeError, OSError) as exc:
         return web.json_response({"error": str(exc)}, status=400, headers={"Cache-Control": "no-store"})

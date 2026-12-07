@@ -3,7 +3,7 @@ import {fieldTip,tip} from "./setting_help.js";
 import {hasReviewImage,canFindImage,findAdjacentImage} from "./review_image_navigation.js";
 import {installImageSwipe} from "./image_lightbox_swipe.js";
 const session={sets:[],query:"",order:"stored",size:"20",page:1,filters:[],mode:"all",count:"100",start:"1",seed:"42",initialized:false};
-export function createReview(panel,{el,field,request}){
+export function createReview(panel,{el,field,request,onLibraryChanged}){
     const datasets=el("details","",panel);datasets.className="pk-review-controls";datasets.open=true;
     const datasetTitle=el("summary","Saved datasets",datasets);
     const head=el("div","",datasets);head.className="pk-head";
@@ -58,7 +58,7 @@ export function createReview(panel,{el,field,request}){
         if(!manager?.open)return;
         const dialog=el("dialog","",manager);dialog.className="pk-review-lightbox";
         dialog.setAttribute("aria-label","Civitai image and saved prompt");
-        const current={dialog,data,index,revision:0,navigating:false,exhausted:new Set()};
+        const current={dialog,data,index,revision:0,navigating:false,deleting:false,exhausted:new Set()};
         activeImage=current;
         const alive=()=>!closed&&activeImage===current&&dialog.open;
         // Capture the active filters once. Background Review invalidation
@@ -73,6 +73,7 @@ export function createReview(panel,{el,field,request}){
         const controls=el("div","",body);controls.className="pk-review-lightbox-controls";
         controls.setAttribute("role","group");controls.setAttribute("aria-label","Image navigation");
         const back=el("button","Previous",controls);
+        const remove=el("button","Delete",controls);remove.className="pk-delete-prompt";
         const forward=el("button","Next",controls);
         back.setAttribute("aria-label","Previous reference image");
         forward.setAttribute("aria-label","Next reference image");
@@ -81,8 +82,11 @@ export function createReview(panel,{el,field,request}){
         const text=el("p","",prompt);text.className="pk-review-text";
         el("p","The saved prompt may differ from the original image after rewriting or cleanup.",prompt).className="pk-review-lightbox-note";
         function buttons(){
-            back.disabled=current.navigating||current.exhausted.has(-1)||!canFindImage(current.data,current.index,-1);
-            forward.disabled=current.navigating||current.exhausted.has(1)||!canFindImage(current.data,current.index,1);
+            const row=current.data.rows[current.index],busy=current.navigating||current.deleting;
+            back.disabled=busy||current.exhausted.has(-1)||!canFindImage(current.data,current.index,-1);
+            forward.disabled=busy||current.exhausted.has(1)||!canFindImage(current.data,current.index,1);
+            remove.disabled=busy||!row?.can_delete||!row?.membership_token;
+            remove.title=row?.can_delete?"Delete this prompt from its dataset only.":"Complete or finalize the rewrite before deleting prompts.";
         }
         async function show(){
             const revision=++current.revision;
@@ -115,7 +119,7 @@ export function createReview(panel,{el,field,request}){
             }catch(e){if(valid())message.textContent=e.message||"Image lookup failed.";}
         }
         async function navigate(direction){
-            if(!alive()||current.navigating)return;
+            if(!alive()||current.navigating||current.deleting)return;
             const previousStatus=navigation.textContent;
             current.navigating=true;buttons();
             navigation.textContent=direction<0?"Finding previous image…":"Finding next image…";
@@ -135,6 +139,39 @@ export function createReview(panel,{el,field,request}){
             }catch(e){if(alive())navigation.textContent=e.message||"Image navigation failed.";}
             finally{if(alive()){current.navigating=false;buttons();}}
         }
+        remove.onclick=async()=>{
+            if(!alive()||remove.disabled)return;
+            const row=current.data.rows[current.index],dataset=row.metadata.input_set;
+            if(!confirm("Delete this prompt from "+JSON.stringify(dataset)+"?\n\nThis removes it from this dataset only, not Civitai or other datasets. This cannot be undone."))return;
+            current.deleting=true;buttons();
+            navigation.textContent="Deleting prompt…";
+            let deleted=false;
+            try{
+                const result=await request("/review/delete",{dataset,ordinal:row.ordinal,membership_token:row.membership_token,confirm:true});
+                deleted=true;
+                window.dispatchEvent(new CustomEvent("pk:membership-deleted",{detail:{...result,source:"review"}}));
+                onLibraryChanged?.();
+                if(!alive())return;
+                const priorPage=current.data.page,priorIndex=current.index;
+                const refreshed=await request("/review/browse",{...inputs,page:priorPage});
+                if(!alive())return;
+                render(refreshed);
+                const anchor=refreshed.page===priorPage?Math.min(priorIndex,refreshed.rows.length):refreshed.rows.length;
+                const load=page=>request("/review/browse",{...inputs,page});
+                const found=await findAdjacentImage(refreshed,anchor-1,1,load,alive)
+                    ||await findAdjacentImage(refreshed,anchor,-1,load,alive);
+                if(!alive())return;
+                if(!found){closeImage(false);return;}
+                if(found.data!==refreshed)render(found.data);
+                current.data=found.data;current.index=found.index;current.exhausted.clear();
+                current.deleting=false;void show();
+            }catch(e){
+                if(alive()){
+                    if(deleted){closeImage(false);scope.schedule(true);}
+                    else navigation.textContent=e.message||"Deletion failed.";
+                }
+            }finally{current.deleting=false;if(alive())buttons();}
+        };
         back.onclick=()=>navigate(-1);
         forward.onclick=()=>navigate(1);
         installImageSwipe(media,direction=>{const button=direction<0?back:forward;if(!button.disabled)button.click();});
@@ -143,13 +180,13 @@ export function createReview(panel,{el,field,request}){
         dialog.addEventListener("pointerdown",e=>{backdropDown=e.target===dialog;});
         dialog.addEventListener("pointercancel",()=>{backdropDown=false;});
         dialog.addEventListener("click",e=>{
-            if(e.target===dialog&&backdropDown)closeImage();
+            if(e.target===dialog&&backdropDown&&!current.deleting)closeImage();
             backdropDown=false;
         });
         for(const type of ["keydown","keypress","keyup","copy","cut","paste"]){
             dialog.addEventListener(type,e=>e.stopPropagation());
         }
-        dialog.addEventListener("cancel",e=>{e.preventDefault();e.stopPropagation();closeImage();});
+        dialog.addEventListener("cancel",e=>{e.preventDefault();e.stopPropagation();if(!current.deleting)closeImage();});
         dialog.addEventListener("close",()=>{if(activeImage===current)activeImage=null;dialog.remove();},{once:true});
         try{dialog.showModal();}catch(e){closeImage();return;}
         void show();
@@ -211,6 +248,10 @@ export function createReview(panel,{el,field,request}){
     }
     clearSets.onclick=()=>{session.initialized=true;session.sets=[];list.querySelectorAll("input").forEach(i=>i.checked=false);change(true);};
     reload.onclick=refresh;
+    function membershipDeleted(event){
+        if(event.detail?.source!=="review"&&session.sets.includes(event.detail?.dataset))scope.schedule(true);
+    }
+    window.addEventListener("pk:membership-deleted",membershipDeleted);
     invalidate();
-    return {refresh,updateSets,close(){closed=true;closeImage();scope.close();}};
+    return {refresh,updateSets,close(){closed=true;window.removeEventListener("pk:membership-deleted",membershipDeleted);closeImage();scope.close();}};
 }

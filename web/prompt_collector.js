@@ -2,12 +2,12 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { createProcessPanel } from "./prompt_processor.js?v=2";
 import { createPreparePanel } from "./prompt_prepare.js?v=3";
-import { createReview } from "./prompt_review.js?v=4";
+import { createReview } from "./prompt_review.js?v=5";
 import { createCalibrate } from "./prompt_calibrate.js";
 import { help, tip, fieldTip } from "./setting_help.js";
 import {installModalInteraction} from "./modal_interaction.js";
 import {createUpdater} from "./extension_updater.js?v=3";
-import {imageLightboxCSS} from "./image_lightbox_style.js?v=2";
+import {imageLightboxCSS} from "./image_lightbox_style.js?v=3";
 
 const root = "/pk_calibrator";
 let dialog = null;
@@ -284,7 +284,9 @@ function openCollector() {
     const collectPanel=panels.collect, processPanel=panels.process;
     const processor=createProcessPanel(processPanel,{el,field,request,rewriteToolbar,onLibraryChanged:()=>loadSets()});
     const preparer=createPreparePanel(panels.prepare,{el,field,request});
-    const reviewer=createReview(panels.review,{el,field,request});
+    const reviewer=createReview(panels.review,{el,field,request,onLibraryChanged:()=>loadSets()});
+    const membershipChanged=event=>{if(event.detail?.source!=="review"&&!closed)void loadSets();};
+    window.addEventListener("pk:membership-deleted",membershipChanged);
     const calibrator=createCalibrate(panels.calibrate,{el,field,request,toolbar:calibrationToolbar});
     tip(buttons.calibrate,"Fit and export Plato Keys without a workflow node.");
     tip(buttons.review,"Browse saved prompts, including incomplete rewrite results, without editing them.");
@@ -664,6 +666,7 @@ function openCollector() {
         updater.close();
         processor.close();
         preparer.close();
+        window.removeEventListener("pk:membership-deleted",membershipChanged);
         reviewer.close();
         calibrator.close();
         remember();

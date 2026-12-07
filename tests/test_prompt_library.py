@@ -66,3 +66,27 @@ class LibraryTests(unittest.TestCase):
             lib=PromptLibrary(root)
             with self.assertRaises(ValueError): lib.delete("../outside")
             with self.assertRaises(ValueError): lib.delete("Missing")
+
+    def test_delete_membership_preserves_shared_text_and_sparse_ordinals(self):
+        with tempfile.TemporaryDirectory() as root:
+            lib=PromptLibrary(root)
+            lib.publish("A",[{"prompt":"shared","image_id":1},{"prompt":"unique"},{"prompt":"shared","image_id":2}])
+            lib.publish("B",[{"prompt":"shared"}])
+            def identity(ordinal):
+                with lib.connect() as db:
+                    row=db.execute("""SELECT m.dataset_id,m.ordinal,m.rowid AS membership_rowid,m.prompt_id,p.text,m.metadata
+                        FROM memberships m JOIN prompts p ON p.id=m.prompt_id JOIN datasets d ON d.id=m.dataset_id
+                        WHERE d.name='A' AND m.ordinal=?""",(ordinal,)).fetchone()
+                    return lib.membership_identity(row)
+            first,second,third=identity(0),identity(1),identity(2)
+            result=lib.delete_membership("A",**first)
+            self.assertEqual(result["remaining"],2)
+            self.assertEqual(identity(2),third)
+            self.assertEqual(lib.stats()["prompts"],2)
+            with self.assertRaises(ValueError):lib.delete_membership("A",**first)
+            with self.assertRaises(ValueError):lib.delete_membership("A",ordinal=2,membership_token=second["membership_token"])
+            lib.delete_membership("A",**second)
+            self.assertEqual(lib.stats()["prompts"],1)
+            lib.delete_membership("A",**third)
+            self.assertEqual(lib.rows("A"),[])
+            self.assertEqual(lib.rows("B"),[{"prompt":"shared"}])

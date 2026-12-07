@@ -126,3 +126,21 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(r["word_search"]["matched"],23)
         self.assertEqual(r["page"],3)
         self.assertEqual(len(r["rows"]),3)
+
+    def test_review_delete_identity_in_sorted_results(self):
+        row=self.browse(order="popular")["rows"][0]
+        self.assertEqual(row["ordinal"],22)
+        self.assertTrue(row["can_delete"])
+        self.lib.delete_membership(row["metadata"]["input_set"],row["ordinal"],row["membership_token"])
+        self.assertEqual(self.browse(order="popular")["rows"][0]["prompt"],"portrait red 21")
+        self.assertEqual(self.browse()["matched"],24)
+
+    def test_incomplete_membership_cannot_be_deleted(self):
+        with self.lib.connect() as db:
+            ds=db.execute("INSERT INTO datasets(name,kind,metadata) VALUES('Partial','processed','{}')").lastrowid
+            db.execute("INSERT INTO rewrite_jobs(id,dataset_id,status,config,report,total) VALUES('j',?,'paused','{}','{}',5)",(ds,))
+            self.lib.insert_membership(db,ds,7,{"prompt":"saved prompt"})
+        row=review.browse({"sets":["Partial"]},self.lib)["rows"][0]
+        self.assertFalse(row["can_delete"])
+        with self.assertRaisesRegex(ValueError,"Finalize"):
+            self.lib.delete_membership("Partial",row["ordinal"],row["membership_token"])

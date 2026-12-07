@@ -60,6 +60,18 @@ class CycleTests(unittest.TestCase):
             self.assertEqual(result[0], "two")
             self.assertNotIn("image_id", metadata)
 
+    def test_cycler_identity_survives_position_change(self):
+        with tempfile.TemporaryDirectory() as root:
+            lib = PromptLibrary(root)
+            lib.publish("sample", ["one","two","three"])
+            _, first = load_prompt(lib,"sample",0,include_metadata=True)
+            _, second = load_prompt(lib,"sample",1,include_metadata=True)
+            lib.delete_membership("sample",first["ordinal"],first["membership_token"])
+            result, now = load_prompt(lib,"sample",0,include_metadata=True)
+            self.assertEqual(result[0],"two")
+            self.assertEqual(now["ordinal"],1)
+            self.assertEqual(now["membership_token"],second["membership_token"])
+
     def test_preview_edit_is_bound_to_selection_and_original(self):
         from prompt_cycle import preview_token, apply_preview
         args = (0, "forward", 1, 0, 42, "wrap", 1)
