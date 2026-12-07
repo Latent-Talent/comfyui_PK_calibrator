@@ -1,4 +1,5 @@
-import {imageLightboxCSS} from "./image_lightbox_style.js";
+import {imageLightboxCSS} from "./image_lightbox_style.js?v=2";
+import {installImageSwipe} from "./image_lightbox_swipe.js";
 
 function el(tag, text, parent, className) {
     const node = document.createElement(tag);
@@ -22,7 +23,6 @@ function installStyle() {
         .pk-node-image-viewer button:disabled{opacity:.5;cursor:default}
         .pk-node-image-viewer [hidden]{display:none!important}
         .pk-node-image-viewer .pk-review-text{user-select:text}
-        .pk-node-image-viewer .pk-review-lightbox-controls{grid-template-columns:minmax(0,1fr) auto auto minmax(0,1fr)}
         .pk-node-image-viewer .pk-generate-prompt{background:#246a9c;color:#fff;border-color:#246a9c;white-space:normal}
     `;
 }
@@ -38,16 +38,16 @@ export function openPromptImageViewer({get, move, request, generate, onClose}) {
     const message = el("p", "", body, "pk-review-lightbox-status");
     message.setAttribute("role", "status");
     const media = el("div", "", body, "pk-review-lightbox-media");
+    const controls = el("div", "", body, "pk-review-lightbox-controls");
+    controls.setAttribute("role", "group"); controls.setAttribute("aria-label", "Prompt navigation");
+    const back = el("button", "Previous", controls);
+    const run = el("button", "Generate prompt", controls, "pk-generate-prompt");
+    run.title = "Queue one run of the current ComfyUI workflow with the selected prompt.";
+    const forward = el("button", "Next", controls);
     const prompt = el("div", "", body, "pk-review-lightbox-prompt");
     const heading = el("strong", "Current prompt", prompt);
     const text = el("p", "", prompt, "pk-review-text");
     el("p", "The current prompt may differ from the original image after editing or rewriting.", prompt, "pk-review-lightbox-note");
-    const footer = el("div", "", body, "pk-review-lightbox-controls");
-    const back = el("button", "Previous", footer);
-    const dismiss = el("button", "Close", footer); dismiss.autofocus = true;
-    const run = el("button", "Generate prompt", footer, "pk-generate-prompt");
-    run.title = "Queue one run of the current ComfyUI workflow with the selected prompt.";
-    const forward = el("button", "Next", footer);
     let revision = 0, closed = false, navigating = false, generating = false, previousKey = null;
     let queueStatus = "";
     const alive = () => !closed && dialog.open;
@@ -119,7 +119,7 @@ export function openPromptImageViewer({get, move, request, generate, onClose}) {
             void refresh();
         }
     };
-    dismiss.onclick = close;
+    installImageSwipe(media, direction => {const button = direction < 0 ? back : forward; if (!button.disabled) button.click();});
     let backdropDown = false;
     dialog.addEventListener("pointerdown", e => {backdropDown = e.target === dialog;});
     dialog.addEventListener("pointercancel", () => {backdropDown = false;});

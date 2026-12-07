@@ -1,6 +1,7 @@
 import {createScope} from "./prompt_scope.js";
 import {fieldTip,tip} from "./setting_help.js";
 import {hasReviewImage,canFindImage,findAdjacentImage} from "./review_image_navigation.js";
+import {installImageSwipe} from "./image_lightbox_swipe.js";
 const session={sets:[],query:"",order:"stored",size:"20",page:1,filters:[],mode:"all",count:"100",start:"1",seed:"42",initialized:false};
 export function createReview(panel,{el,field,request}){
     const datasets=el("details","",panel);datasets.className="pk-review-controls";datasets.open=true;
@@ -69,17 +70,16 @@ export function createReview(panel,{el,field,request}){
         navigation.setAttribute("role","status");
         const message=el("p","",body);message.className="pk-review-lightbox-status";message.setAttribute("role","status");
         const media=el("div","",body);media.className="pk-review-lightbox-media";
+        const controls=el("div","",body);controls.className="pk-review-lightbox-controls";
+        controls.setAttribute("role","group");controls.setAttribute("aria-label","Image navigation");
+        const back=el("button","Previous",controls);
+        const forward=el("button","Next",controls);
+        back.setAttribute("aria-label","Previous reference image");
+        forward.setAttribute("aria-label","Next reference image");
         const prompt=el("div","",body);prompt.className="pk-review-lightbox-prompt";
         el("strong","Saved prompt",prompt);
         const text=el("p","",prompt);text.className="pk-review-text";
         el("p","The saved prompt may differ from the original image after rewriting or cleanup.",prompt).className="pk-review-lightbox-note";
-        const footer=el("div","",body);footer.className="pk-review-lightbox-controls";
-        const back=el("button","Previous",footer);
-        const dismiss=el("button","Close",footer);dismiss.autofocus=true;
-        const forward=el("button","Next",footer);
-        back.setAttribute("aria-label","Previous reference image");
-        forward.setAttribute("aria-label","Next reference image");
-        dismiss.onclick=()=>closeImage();
         function buttons(){
             back.disabled=current.navigating||current.exhausted.has(-1)||!canFindImage(current.data,current.index,-1);
             forward.disabled=current.navigating||current.exhausted.has(1)||!canFindImage(current.data,current.index,1);
@@ -137,6 +137,7 @@ export function createReview(panel,{el,field,request}){
         }
         back.onclick=()=>navigate(-1);
         forward.onclick=()=>navigate(1);
+        installImageSwipe(media,direction=>{const button=direction<0?back:forward;if(!button.disabled)button.click();});
         // Do not dismiss a drag starting on selectable text or an image.
         let backdropDown=false;
         dialog.addEventListener("pointerdown",e=>{backdropDown=e.target===dialog;});

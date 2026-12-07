@@ -2,12 +2,12 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { createProcessPanel } from "./prompt_processor.js";
 import { createPreparePanel } from "./prompt_prepare.js?v=3";
-import { createReview } from "./prompt_review.js?v=3";
+import { createReview } from "./prompt_review.js?v=4";
 import { createCalibrate } from "./prompt_calibrate.js";
 import { help, tip, fieldTip } from "./setting_help.js";
 import {installModalInteraction} from "./modal_interaction.js";
 import {createUpdater} from "./extension_updater.js?v=3";
-import {imageLightboxCSS} from "./image_lightbox_style.js";
+import {imageLightboxCSS} from "./image_lightbox_style.js?v=2";
 
 const root = "/pk_calibrator";
 let dialog = null;

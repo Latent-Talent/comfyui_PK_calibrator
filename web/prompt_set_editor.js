@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { openPromptImageViewer } from "./prompt_set_image_viewer.js";
+import { openPromptImageViewer } from "./prompt_set_image_viewer.js?v=2";
 
 const fields = ["prompt_set", "position", "order", "start", "end", "boundary", "stride", "seed"];
 const nodes = new Set();
