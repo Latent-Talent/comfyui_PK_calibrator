@@ -8,7 +8,6 @@ import logging
 from pathlib import Path
 import struct
 import sys
-import types
 
 import torch
 
@@ -92,7 +91,8 @@ def load_worker_clip(path):
 
 def raw_tokens(clip,formatted,strip_mode=""):
     # Bypass Qwen4's LLM chat template: the target preset already supplied it.
-    tokens=clip.tokenize(formatted,skip_template=True)
+    raw=getattr(clip,"pk_raw_tokenize",None)
+    tokens=raw(formatted) if callable(raw) else clip.tokenize(formatted,skip_template=True)
     pairs=tokens["qwen4"][0]
     if strip_mode=="krea2_user":
         marker="<|im_start|>user\n"
@@ -182,66 +182,53 @@ def validate_key(clip,key):
         raise ValueError("Qwen4 PK donor width mismatch")
 
 
-def patch_native(clip,key,*,contrast=1.,scale_multiplier=1.,norm_match="off",
-                 honor_key_template=True,honor_key_layer=True,transform_pooled=True):
-    from .encode import format_prompt_for_key,parse_source_layer
-    from .apply import apply_conditioning
-    if not honor_key_template or not honor_key_layer:
-        raise ValueError("Native Qwen4 PK requires the calibrated template and layers")
-    validate_key(clip,key)
-    patched=clip.clone()
-    orig_clone=patched.clone
-    # raw_tokens must call the original native tokenization, not this wrapper.
-    original=clip
-    layers=parse_source_layer(key.meta.source_layer)
-    if layers is None:
-        raise ValueError("Missing Qwen4 PK layer specification")
+class CalibratedPKAdapter:
+    """Per-CLIP adapter; the native class owns dispatch and clone propagation."""
+    def __init__(self,key,*,contrast,scale_multiplier,norm_match,transform_pooled):
+        from .encode import parse_source_layer
+        self.key=key
+        self.layers=parse_source_layer(key.meta.source_layer)
+        if self.layers is None:
+            raise ValueError("Missing Qwen4 PK layer specification")
+        self.contrast=contrast
+        self.scale_multiplier=scale_multiplier
+        self.norm_match=norm_match
+        self.transform_pooled=transform_pooled
 
-    def tokenize(self,text,*args,**kwargs):
+    def tokenize(self,clip,text,**kwargs):
+        from .encode import format_prompt_for_key
         for name in ("images","image","videos","video","audio","audios","minimax_ref_items"):
             value=kwargs.get(name)
             if value is not None and (not isinstance(value,(list,tuple)) or len(value)):
                 raise ValueError("Native Qwen4 Krea2/MOSS PK supports text-only conditioning")
-        formatted=format_prompt_for_key(text,key)
-        return raw_tokens(original,formatted,key.meta.strip_prefix_mode)
+        formatted=format_prompt_for_key(text,self.key)
+        return raw_tokens(clip,formatted,self.key.meta.strip_prefix_mode)
 
-    def encode(self,tokens,return_pooled=False,return_dict=False,**kwargs):
-        if self.patcher.forced_hooks is not None and self.use_clip_schedule:
-            raise ValueError("Native Qwen4 PK does not support scheduled CLIP hooks")
-        with torch.no_grad():
-            x=self.pk_hidden_states(tokens,layers)
-            x=x[:,:,int(tokens.get(CUT,0)):,:]
-            if x.shape[1]==1:
-                x=x[:,0]
-            mapped=apply_conditioning([[x,{"pooled_output":None}]],key,
-                                      contrast=contrast,scale_multiplier=scale_multiplier,
-                                      norm_match=norm_match,transform_pooled=transform_pooled)[0]
-        cond,meta=mapped
-        if return_dict:
-            return {"cond":cond,**meta}
-        return (cond,meta.get("pooled_output")) if return_pooled else cond
+    @torch.no_grad()
+    def encode(self,clip,tokens):
+        from .apply import apply_conditioning
+        if self.key.meta.strip_prefix_mode=="krea2_user" and CUT not in tokens:
+            raise ValueError("Qwen4 Krea2 tokens lack calibrated prefix metadata; tokenize using the patched CLIP")
+        x=clip.pk_hidden_states(tokens,self.layers)
+        x=x[:,:,int(tokens.get(CUT,0)):,:]
+        if x.shape[1]==1:
+            x=x[:,0]
+        cond,meta=apply_conditioning([[x,{"pooled_output":None}]],self.key,
+                                     contrast=self.contrast,scale_multiplier=self.scale_multiplier,
+                                     norm_match=self.norm_match,transform_pooled=self.transform_pooled)[0]
+        extra=dict(meta)
+        pooled=extra.pop("pooled_output",None)
+        return cond,pooled,extra
 
-    def scheduled(self,tokens,unprojected=False,add_dict=None,show_pbar=True):
-        result=encode(self,tokens,return_dict=True)
-        cond=result.pop("cond")
-        result.update(add_dict or {})
-        if hasattr(self,"add_hooks_to_dict"):
-            self.add_hooks_to_dict(result)
-        return [[cond,result]]
 
-    def clone(self,*args,**kwargs):
-        return patch_native(orig_clone(*args,**kwargs),key,contrast=contrast,
-                            scale_multiplier=scale_multiplier,norm_match=norm_match,
-                            honor_key_template=honor_key_template,honor_key_layer=honor_key_layer,
-                            transform_pooled=transform_pooled)
-
-    def reject_generate(self,*args,**kwargs):
-        raise ValueError("Use the unpatched Qwen4 CLIP for LLM generation")
-
-    patched._pk_calibrator_patched=True
-    patched.tokenize=types.MethodType(tokenize,patched)
-    patched.encode_from_tokens=types.MethodType(encode,patched)
-    patched.encode_from_tokens_scheduled=types.MethodType(scheduled,patched)
-    patched.clone=types.MethodType(clone,patched)
-    patched.generate=types.MethodType(reject_generate,patched)
-    return patched
+def patch_native(clip,key,*,contrast=1.,scale_multiplier=1.,norm_match="off",
+                 honor_key_template=True,honor_key_layer=True,transform_pooled=True):
+    if not honor_key_template or not honor_key_layer:
+        raise ValueError("Native Qwen4 PK requires the calibrated template and layers")
+    validate_key(clip,key)
+    register=getattr(clip,"with_pk_conditioning_adapter",None)
+    if not callable(register) or not callable(getattr(clip,"pk_raw_tokenize",None)):
+        raise RuntimeError("Update ComfyUI-Native-LLM-API qwen4-dev for native Krea2/MOSS PK conditioning, then restart ComfyUI")
+    adapter=CalibratedPKAdapter(key,contrast=contrast,scale_multiplier=scale_multiplier,
+                                norm_match=norm_match,transform_pooled=transform_pooled)
+    return register(adapter)

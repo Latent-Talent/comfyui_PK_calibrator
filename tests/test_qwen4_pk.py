@@ -61,3 +61,38 @@ class Qwen4PKTests(unittest.TestCase):
             self.assertEqual(saved[0].dtype,torch.bfloat16)
             torch.testing.assert_close(saved[0].float(),torch.tensor([[[2.],[3.]],[[12.],[13.]]]))
             torch.testing.assert_close(saved[1].float(),torch.tensor([[[5.]],[[15.]]]))
+
+
+    def test_native_adapter_registration_and_encoding(self):
+        from unittest.mock import patch
+        from pk_calibration.format import PlatoKey
+        key=PlatoKey(weight=torch.eye(2),mu_x=torch.zeros(2),mu_y=torch.zeros(2),
+                    meta=PlatoKeyMeta(source_layer="last",target_preset="moss_image",
+                                     source_contract=qwen4.CONTRACT,source_template="",
+                                     strip_prompt=False,strip_prefix_mode=""),
+                    scale=1.,source_token_rms=1.,target_token_rms=1.)
+        class Clip:
+            def pk_raw_tokenize(self,text):
+                return qwen4.pack_ids([len(text)])
+            def tokenize(self,*args,**kwargs):
+                raise AssertionError("Raw tokenization must bypass adapter dispatch")
+            def pk_hidden_states(self,tokens,layers):
+                assert layers=="last"
+                return torch.tensor([[[[2.,3.]]]])
+            def with_pk_conditioning_adapter(self,adapter):
+                return SimpleNamespace(adapter=adapter)
+        clip=Clip()
+        with patch.object(qwen4,"validate_key"):
+            result=qwen4.patch_native(clip,key)
+        tokens=result.adapter.tokenize(clip,"hello")
+        self.assertEqual(tokens,qwen4.pack_ids([5]))
+        cond,pooled,extra=result.adapter.encode(clip,tokens)
+        torch.testing.assert_close(cond,torch.tensor([[[2.,3.]]]))
+        self.assertIsNone(pooled)
+        self.assertNotIn("pooled_output",extra)
+
+    def test_old_native_interface_fails_with_update_instruction(self):
+        from unittest.mock import patch
+        with patch.object(qwen4,"validate_key"):
+            with self.assertRaisesRegex(RuntimeError,"Update ComfyUI-Native-LLM-API"):
+                qwen4.patch_native(SimpleNamespace(),SimpleNamespace())

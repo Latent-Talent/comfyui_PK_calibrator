@@ -203,3 +203,14 @@ candidate sweep. Actual key quality and performance need local testing.
 The console reports `[stats progress]` and per-layer fit timings; the modal
 shows progress during both stages. No environment variables or settings
 changes are required.
+
+### Native Qwen4 CLIP routing
+
+Update both extensions together. Krea2/MOSS keys use the native CLIP adapter
+registration interface rather than instance-level method replacement. The
+adapter is preserved when the native CLIP is cloned, and unpatched CLIP
+instances remain available for the LLM API. Connect the **output** of
+**Plato Key — Patch CLIP (Calibrator)** to every downstream CLIPTextEncode
+node, or use **Plato Key Encode (Calibrator)** directly. An unpatched Qwen4
+CLIP cannot produce Krea2/MOSS conditioning by itself. Previously calibrated
+keys with the same donor feature contract do not require recalibration.
