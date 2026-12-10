@@ -82,7 +82,10 @@ def prepare(data):
 
 def snapshot():
     with guard:
-        return dict(active["state"]) if active else {"status":"idle"}
+        state=dict(active["state"]) if active else {"status":"idle"}
+    if state["status"]=="queued" and reservation is not None:
+        state["message"]=reservation.waiting_message()
+    return state
 
 def update(job,**changes):
     with guard: job["state"].update(changes)
@@ -265,7 +268,7 @@ def queue_job(job,ident):
     counts=job.get("counts") or dict(done=0,changed=0,saved_count=0,failed=0,kept=0,pending=job["total"])
     job["state"]=dict(id=ident,status="queued",mode=job["mode"],name=job["name"],
         total=job["total"],examples=[],selection=job["report"]["selection"],
-        message="Waiting for the current workflow to finish.",**counts)
+        message=reservation.waiting_message(),**counts)
     with guard: active=job
     try:
         reservation.submit(ident,lambda:reserved_work(job),lambda exc:reservation_error(job,exc))

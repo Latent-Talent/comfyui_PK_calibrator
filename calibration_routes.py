@@ -80,7 +80,11 @@ def config(data):
 def snapshot():
     with guard:
         if active is None:return {"status":"idle"}
-        return dict(active["state"],lines=list(active["lines"]))
+        state=dict(active["state"],lines=list(active["lines"]))
+    gate=rewrite_jobs.reservation
+    if state["status"]=="queued" and gate is not None:
+        state["message"]=gate.waiting_message()
+    return state
 
 def update(job,**values):
     with guard:
@@ -161,7 +165,7 @@ async def start(request):
             ident=uuid.uuid4().hex
             job=dict(cfg=cfg,rows=rows,cancel=threading.Event(),lines=deque(maxlen=120),
                      state=dict(id=ident,status="queued",progress=0,source=cfg["source"],target=cfg["target"],
-                                prompt_set=selected,message="Waiting for the current workflow to finish."))
+                                prompt_set=selected,message=gate.waiting_message()))
             with guard:active=job
             try:gate.submit(ident,lambda:work(job),lambda exc:failed(job,exc))
             except RuntimeError:

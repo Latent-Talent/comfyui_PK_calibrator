@@ -169,3 +169,15 @@ or MOSS 4096-wide text conditioning. No H3 LoRA or PK is involved.
 Image/video inputs, scheduled CLIP hooks and other target presets are
 not supported by this Qwen4 bridge. Real-checkpoint parity, metrics and
 generated-image quality require local GPU validation.
+
+
+### Worker compatibility
+
+Calibration and LLM rewriting share an exclusive native worker
+reservation. On newer asynchronous ComfyUI builds the reservation
+notifies the queue's worker-installed on_change callback as well as
+the legacy condition variable. A pending reservation waits for every
+in-flight workflow (including suspended async nodes) to finish, and
+prevents new workflows from starting until it completes or is cancelled.
+The idle waiting message distinguishes worker acquisition from actual
+running workflows. No synthetic workflow or history entry is created.

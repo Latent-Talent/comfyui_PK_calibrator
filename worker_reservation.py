@@ -1,7 +1,8 @@
 """Exclusive non-workflow tasks at the native ComfyUI worker boundary.
 
-Install before ComfyUI starts its single prompt worker. Only get() is adapted;
+Install before ComfyUI starts its prompt worker. Only get() is adapted;
 normal workflow items still use the original PromptQueue.get implementation.
+Support both the legacy blocking worker and the async multi-prompt scheduler.
 No fake queue item, progress node, history entry, or queue-wide interrupt.
 """
 import logging
@@ -28,18 +29,40 @@ class WorkerReservation:
         with self.queue.not_empty:
             return self.pending is not None or self.running is not None
 
+    def _notify_worker(self):
+        # Called with the queue mutex held, just as PromptQueue.put does.
+        # New ComfyUI workers sleep on an asyncio.Event, not not_empty.
+        # The callback is installed by the worker at startup and must be
+        # looked up at notification time, not captured during installation.
+        self.queue.not_empty.notify_all()
+        on_change=getattr(self.queue,"on_change",None)
+        if callable(on_change):
+            on_change()
+
+    def waiting_message(self):
+        with self.queue.not_empty:
+            count=len(self.queue.currently_running)
+            if count:
+                return ("Waiting for the current workflow to finish." if count==1
+                        else f"Waiting for {count} running workflows to finish.")
+            return "Waiting for the GPU worker to acquire the reservation."
+
     def submit(self, token, work, on_error):
         with self.queue.not_empty:
             if self.pending is not None or self.running is not None:
                 raise RuntimeError("The Dataset Manager worker is already reserved.")
             self.pending=(token,work,on_error)
-            self.queue.not_empty.notify_all()
+            try:
+                self._notify_worker()
+            except Exception:
+                self.pending=None
+                raise RuntimeError("Could not wake the native prompt worker. Restart ComfyUI.")
 
     def cancel(self, token):
         with self.queue.not_empty:
             if self.pending is not None and self.pending[0]==token:
                 self.pending=None
-                self.queue.not_empty.notify_all()
+                self._notify_worker()
                 return "pending"
             if self.running==token:
                 # Only the current reserved task can receive this interrupt.
@@ -59,6 +82,13 @@ class WorkerReservation:
                     # Atomic with the reservation check; original get uses an
                     # RLock and cannot block because the heap is nonempty.
                     return self.original_get(timeout=0)
+                return None
+            # The async scheduler calls get(timeout=0) even while other
+            # workflows are suspended on async nodes. A reservation is
+            # exclusive: wait for ALL in-flight workflows, and stop taking
+            # new queued workflows until the reservation has run. Returning
+            # None lets the scheduler await its normal task_done/on_change.
+            if q.currently_running:
                 return None
             token,work,on_error=self.pending
             self.pending=None
@@ -82,6 +112,10 @@ class WorkerReservation:
                     self.interrupt(False)
                 finally:
                     self.running=None
-                    q.not_empty.notify_all()
+                    # Wake the async scheduler again: if there are queued
+                    # workflows it may otherwise go back to sleep after
+                    # this get() returns None (reserved jobs have no
+                    # native queue item/task_done event).
+                    self._notify_worker()
         # Return to the standard worker loop for flags and housekeeping.
         return None
