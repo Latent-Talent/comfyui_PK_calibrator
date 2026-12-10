@@ -240,7 +240,21 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
                     except subprocess.TimeoutExpired:
                         pass
                 if proc.returncode:
-                    raise RuntimeError(f"Calibration failed ({proc.returncode}). See {log_path}")
+                    recovered=None
+                    if method=="ridge_lora":
+                        # This is a failure, not a successful LoRA job. Preserve
+                        # a valid completed ridge result before scratch cleanup.
+                        mm.throw_exception_if_processing_interrupted()
+                        if (export/f"{prefix}_ridge.safetensors").is_file():
+                            try:
+                                from .pk_calibration.recovery import recover_ridge
+                                if on_publish: on_publish()
+                                recovered=recover_ridge(export,dest.with_name(dest.name+"_ridge_recovered"),
+                                                        prefix,preset,log_path)
+                            except Exception as exc:
+                                print(f"[Plato calibration] Could not recover base ridge key: {exc}",flush=True)
+                    suffix=f" Completed ridge key preserved at {recovered}." if recovered is not None else ""
+                    raise RuntimeError(f"Calibration failed ({proc.returncode}). See {log_path}.{suffix}")
             finally:
                 stop(proc)
                 thread.join(timeout=5)

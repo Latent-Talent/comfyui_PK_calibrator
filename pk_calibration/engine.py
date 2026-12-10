@@ -462,7 +462,7 @@ def _short_ckpt_name(path_str: str) -> str:
     return stem.replace("-", "_").replace(".", "")
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, training_batch_recorder=None) -> int:
     args = parse_args(argv)
     comfy_dir = str(Path(args.comfy).resolve())
     if comfy_dir not in sys.path:
@@ -731,9 +731,13 @@ def main(argv: list[str] | None = None) -> int:
             if not train_prompts_in_batch:
                 return
             for l_i in range(n_fit_layers):
-                stats_list[l_i].update(torch.cat(batch_x[l_i],dim=0),
-                                       torch.cat(batch_y[l_i],dim=0),
-                                       num_prompts=train_prompts_in_batch)
+                x,y=torch.cat(batch_x[l_i],dim=0),torch.cat(batch_y[l_i],dim=0)
+                # Recording is independent of the covariance implementation.
+                # An accelerated or fallback accumulator must never bypass
+                # the residual trainer's aligned training data.
+                stats_list[l_i].update(x,y,num_prompts=train_prompts_in_batch)
+                if training_batch_recorder is not None:
+                    training_batch_recorder(l_i,x,y)
                 batch_x[l_i].clear()
                 batch_y[l_i].clear()
             train_prompts_in_batch=batch_tokens=0

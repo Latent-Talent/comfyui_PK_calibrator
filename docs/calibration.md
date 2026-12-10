@@ -214,3 +214,16 @@ instances remain available for the LLM API. Connect the **output** of
 node, or use **Plato Key Encode (Calibrator)** directly. An unpatched Qwen4
 CLIP cannot produce Krea2/MOSS conditioning by itself. Previously calibrated
 keys with the same donor feature contract do not require recalibration.
+
+### Ridge + residual LoRA recording and recovery
+
+The aligned training batches are recorded independently of covariance
+accumulation, preserving the actual cached BF16/FP16 dtype. Both GPU and
+CPU statistics (including fallback) use the same recording callback.
+Before fitting, each layer's recorded token count must equal its training
+statistics token count. If the optional refinement subprocess fails after
+exporting a valid ridge key, the runner preserves only that completed key,
+metrics and log in a separate `_ridge_recovered` folder; the job still
+reports failure rather than claiming that LoRA completed. Explicit
+cancellation does not publish a partial job. Earlier failed runs already
+cleaned up by the previous runner cannot be recovered by this change.

@@ -4,6 +4,33 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
+class TrainingBatchRecorder:
+    """Spool aligned training-only batches independently of statistics backend."""
+    def __init__(self,directory):
+        self.directory=Path(directory)
+        self.files={}
+        self.tokens={}
+
+    def __call__(self,layer,x,y):
+        if x.ndim!=2 or y.ndim!=2 or len(x)!=len(y) or not len(x):
+            raise ValueError("Invalid residual training batch")
+        directory=self.directory/str(layer)
+        directory.mkdir(parents=True,exist_ok=True)
+        files=self.files.setdefault(layer,[])
+        path=directory/f"{len(files):07d}.pt"
+        # Retain actual cached BF16/FP16 inputs. Forcing BF16 donor values
+        # into FP16 can round/overflow them before refinement.
+        torch.save((x.detach().cpu().contiguous(),y.detach().cpu().contiguous()),path)
+        files.append(path)
+        self.tokens[layer]=self.tokens.get(layer,0)+len(x)
+
+    def validate(self,stats):
+        for i,st in enumerate(stats):
+            if not self.files.get(i) or self.tokens.get(i)!=st.token_count:
+                raise RuntimeError(f"Missing residual training activations for layer {i+1}: "
+                                   f"recorded {self.tokens.get(i,0)}, expected {st.token_count}")
+
+
 def main():
     p=argparse.ArgumentParser(add_help=False)
     p.add_argument("--rank", type=int, default=64)
@@ -20,23 +47,13 @@ def main():
     device=("cuda" if torch.cuda.is_available() else "cpu") if cfg.fit_device=="auto" else cfg.fit_device
     dtype={"fp16":torch.float16,"bf16":torch.bfloat16,"fp32":torch.float32}[args.save_dtype]
     with tempfile.TemporaryDirectory(prefix="plato_residual_") as tmp:
-        original_stats=engine.SufficientStats
         original_fit=engine._fit_multilayer_and_export
-        instances=[]
-        class RecordingStats(original_stats):
-            def __init__(self,*a,**kw):
-                super().__init__(*a,**kw)
-                self.directory=Path(tmp)/str(len(instances))
-                self.directory.mkdir()
-                self.files=[]
-                instances.append(self)
-            def update(self,x,y,*a,**kw):
-                path=self.directory/f"{len(self.files):07d}.pt"
-                torch.save((x.detach().cpu().half(),y.detach().cpu().half()),path)
-                self.files.append(path)
-                return super().update(x,y,*a,**kw)
+        recorder=TrainingBatchRecorder(tmp)
 
         def fit(stats_per_layer,val_x_per_layer,val_y_per_layer,val_content_mask,**kw):
+            # Fail before expensive fitting if the recording contract is broken.
+            recorder.validate(stats_per_layer)
+            print(f"[lora] Recorded {sum(len(v) for v in recorder.files.values())} aligned training batches across {len(stats_per_layer)} layers",flush=True)
             kw.pop("methods",None)
             summary=original_fit(stats_per_layer,val_x_per_layer,val_y_per_layer,val_content_mask,**kw)
             out,prefix=kw["out_dir"],kw["file_prefix"]
@@ -73,7 +90,7 @@ def main():
                 ba=a.detach().clone(); bb=b.detach().clone(); selected=0
                 with torch.enable_grad():
                     for epoch in range(cfg.epochs):
-                        files=list(st.files); rng.shuffle(files)
+                        files=list(recorder.files[i]); rng.shuffle(files)
                         for file in files:
                             x,y=torch.load(file,map_location="cpu",weights_only=True)
                             for ix in torch.randperm(len(x)).split(cfg.train_batch):
@@ -109,9 +126,11 @@ def main():
             (out/f"{prefix}_lora_report.json").write_text(json.dumps(reports,indent=2),encoding="utf-8")
             summary["ridge_lora"]=key.meta.metrics
             return summary
-        engine.SufficientStats=RecordingStats
         engine._fit_multilayer_and_export=fit
-        return engine.main(argv)
+        try:
+            return engine.main(argv,training_batch_recorder=recorder)
+        finally:
+            engine._fit_multilayer_and_export=original_fit
 
 if __name__=="__main__":
     raise SystemExit(main())
