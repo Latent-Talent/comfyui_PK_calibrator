@@ -41,7 +41,7 @@ def main():
         engine.gather_calibration_prompts=partial(mix_prompts,prompt_corpus)
     methods=METHODS if cfg.selected_method=="all" else ("ridge",) if cfg.selected_method=="ridge_lora" else (cfg.selected_method,)
     timings=Timings()
-    install(engine,methods,timings)
+    install(engine,methods,timings,accelerate=parsed.preset in ("krea2","moss_image"))
     if cfg.selected_method=="ridge_lora":
         import lora_calibrate
         sys.argv=[sys.argv[0],*args]

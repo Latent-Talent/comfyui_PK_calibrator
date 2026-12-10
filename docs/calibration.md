@@ -181,3 +181,25 @@ in-flight workflow (including suspended async nodes) to finish, and
 prevents new workflows from starting until it completes or is cancelled.
 The idle waiting message distinguishes worker acquisition from actual
 running workflows. No synthetic workflow or history entry is created.
+
+
+### Automatic GPU fitting (Krea2 and MOSS-Image)
+
+After both native encoder passes, the worker unloads the target and
+automatically admits CUDA covariance accumulators if the estimated peak
+plus 512 MiB safety reserve fits. The join groups up to roughly 2048
+aligned tokens (or 32 prompts) independently of encoder batch size.
+Centered batch products use IEEE FP32 GEMM, with FP64 raw-moment
+reconstruction and accumulation. First-batch sampled FP64 parity checks
+and pre-commit OOM fallback protect each layer; fallback continues using
+CPU FP64 from the already accumulated moments. The completed statistics
+return to CPU before fitting. CPU FP64 eigendecomposition/SVD and final
+ridge solve remain unchanged; CUDA scores the ridge alpha grid in the
+eigenbasis, then the best two and near-tied candidates are rescored in
+FP64, with full reference fallback on score disagreement. Final metrics
+use CUDA FP32 when memory permits, otherwise CPU. This is mixed-precision
+calibration, not bit-identical to the original FP64 covariance and
+candidate sweep. Actual key quality and performance need local testing.
+The console reports `[stats progress]` and per-layer fit timings; the modal
+shows progress during both stages. No environment variables or settings
+changes are required.

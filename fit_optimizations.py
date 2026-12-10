@@ -147,11 +147,12 @@ class Timings:
                     timing_note="Nested timings overlap; do not sum them.")
 
 
-def install(engine,methods,timings):
+def install(engine,methods,timings,*,accelerate=False):
     original_export=engine._fit_multilayer_and_export
     original_stats=engine.SufficientStats
     original_ridge=engine.fit_ridge
     original_proc=engine.fit_procrustes
+    from pk_calibration import gpu_fit
     selective="methods" in inspect.signature(original_export).parameters
     try:
         compatible=(original_ridge is pm.fit_ridge and original_proc is pm.fit_procrustes
@@ -159,7 +160,7 @@ def install(engine,methods,timings):
     except (OSError,TypeError):
         compatible=False
     shared,reason=parity_check() if len(methods)==4 and selective and compatible else (False,"original solver path")
-    timings.notes.update(requested_methods=list(methods),shared_solutions=shared,shared_solution_check=reason,selective_export=selective)
+    timings.notes.update(requested_methods=list(methods),shared_solutions=shared,shared_solution_check=reason,selective_export=selective,cuda_validation=bool(accelerate))
     print("[fit] "+("Shared FP64 solutions enabled." if shared else "Using original solvers: "+reason),flush=True)
     if not selective:print("[fit] This engine version cannot select methods; using its original exporter.",flush=True)
 
@@ -171,6 +172,8 @@ def install(engine,methods,timings):
                         ("_load_comfy_clip","load_encoder"),("_unload_comfy_clip","unload_encoder"),
                         ("evaluate_key","validation"),("save_key","save_key")):
         original=getattr(engine,attr,None)
+        if accelerate and attr=="evaluate_key" and original is pm.evaluate_key:
+            original=gpu_fit.evaluate_auto
         if original is not None:
             def wrapper(*args,_fn=original,_metric=metric,**kwargs):
                 return timings.timed(_metric,_fn,*args,**kwargs)
@@ -214,6 +217,19 @@ def install(engine,methods,timings):
                 valid=not a and (set(kw)<={"val_x","val_y","match_variance"} if family=="ridge" else set(kw)<={"scale_mode"} and kw.get("scale_mode","ls") in ("ls","variance"))
                 start=time.perf_counter()
                 try:
+                    if accelerate and valid and family=="ridge" and original_ridge is pm.fit_ridge:
+                        hit=take(family,st) if norm else None
+                        if hit is not None:
+                            timings.calls["ridge_shared_reuse"]+=1
+                            return hit
+                        pair=timings.timed("ridge_cuda_sweep",gpu_fit.ridge_cuda_pair,st,
+                                           val_x=kw.get("val_x"),val_y=kw.get("val_y"),
+                                           normalized=norm or "ridge_norm" in methods)
+                        if pair is not None:
+                            plain,other=pair
+                            if not norm and other is not None:
+                                stash(family,st,other)
+                            return other if norm else plain
                     if shared and valid:
                         if norm:
                             hit=take(family,st)

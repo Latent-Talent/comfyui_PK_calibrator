@@ -702,19 +702,44 @@ def main(argv: list[str] | None = None) -> int:
             flush=True,
         )
         _unload_comfy_clip(tgt_clip)
+        del tgt_clip, tgt_inner
+        gc.collect()
 
-        # Stream-join src & tgt chunks into per-layer SufficientStats + val split
-        stats_list = [SufficientStats(d_source_eff, d_target) for _ in range(n_fit_layers)]
+        # Stream-join cached activations into larger statistical batches.
+        # GPU products are independent of encoder batch size (Qwen4 still
+        # uses one unpadded native prompt per forward).
+        from . import gpu_fit
+        accelerated=preset.name in gpu_fit.PRESETS
+        stats_started=time.perf_counter()
+        stats_list=gpu_fit.make_stats(SufficientStats,n_fit_layers,d_source_eff,d_target,accelerated)
         val_x_lists: list[list[torch.Tensor]] = [[] for _ in range(n_fit_layers)]
         val_y_lists: list[list[torch.Tensor]] = [[] for _ in range(n_fit_layers)]
         val_cm_list: list[torch.Tensor] = []
 
-        # Cache a few src chunk files at a time (LRU-like simple dict capped at 24 files)
-        for tgt_file in sorted(cache_dir.glob("tgt_*.pt")):
+        # Preserve the existing bounded source-chunk cache. Coalesce small
+        # per-prompt target chunks into ~2048 token batches, independent of
+        # encoder batching. Bound CPU scratch even with long prompts.
+        tgt_files=sorted(cache_dir.glob("tgt_*.pt"))
+        batch_x=[[] for _ in range(n_fit_layers)]
+        batch_y=[[] for _ in range(n_fit_layers)]
+        train_prompts_in_batch=0
+        batch_tokens=0
+        processed=0
+        last_report=0
+        def flush_stats():
+            nonlocal train_prompts_in_batch,batch_tokens
+            if not train_prompts_in_batch:
+                return
+            for l_i in range(n_fit_layers):
+                stats_list[l_i].update(torch.cat(batch_x[l_i],dim=0),
+                                       torch.cat(batch_y[l_i],dim=0),
+                                       num_prompts=train_prompts_in_batch)
+                batch_x[l_i].clear()
+                batch_y[l_i].clear()
+            train_prompts_in_batch=batch_tokens=0
+        print(f"[stats] Joining {len(tgt_files)} cached chunks; {n_fit_layers} layers",flush=True)
+        for file_index,tgt_file in enumerate(tgt_files,1):
             tgt_chunk = torch.load(tgt_file, map_location="cpu", weights_only=True)
-            batch_x = [[] for _ in range(n_fit_layers)]
-            batch_y = [[] for _ in range(n_fit_layers)]
-            train_prompts_in_batch = 0
 
             for pid, y_tensor in tgt_chunk.items():
                 src_file = src_prompt_to_file.get(pid)
@@ -741,14 +766,18 @@ def main(argv: list[str] | None = None) -> int:
                         batch_x[l_i].append(x_sel[l_i])
                         batch_y[l_i].append(y_tensor[l_i])
                     train_prompts_in_batch += 1
-
-            if train_prompts_in_batch > 0:
-                for l_i in range(n_fit_layers):
-                    stats_list[l_i].update(
-                        torch.cat(batch_x[l_i], dim=0),
-                        torch.cat(batch_y[l_i], dim=0),
-                        num_prompts=train_prompts_in_batch,
-                    )
+                    batch_tokens+=x_sel.shape[1]
+                    if batch_tokens>=2048 or train_prompts_in_batch>=32:
+                        flush_stats()
+                processed+=1
+            if file_index==len(tgt_files) or processed-last_report>=50:
+                elapsed=time.perf_counter()-stats_started
+                print(f"[stats progress] {file_index}/{len(tgt_files)} chunks · {processed} prompts · {elapsed:.1f}s",flush=True)
+                last_report=processed
+        flush_stats()
+        gpu_fit.finish_stats(stats_list)
+        src_chunks.clear()
+        print(f"[stats] Completed covariance accumulation in {time.perf_counter()-stats_started:.1f}s; {stats_list[0].token_count:,} training tokens per layer",flush=True)
 
         val_x_per_layer = [torch.cat(v, dim=0) for v in val_x_lists]
         val_y_per_layer = [torch.cat(v, dim=0) for v in val_y_lists]

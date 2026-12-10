@@ -442,16 +442,16 @@ def fit_ridge(
 
 
 @torch.no_grad()
-def evaluate_key(key: PlatoKey, val_x: torch.Tensor, val_y: torch.Tensor) -> EvalMetrics:
+def evaluate_key(key: PlatoKey, val_x: torch.Tensor, val_y: torch.Tensor, *, device="cpu") -> EvalMetrics:
     """Evaluate a fitted PlatoKey on held-out paired vectors `(val_x, val_y)` of shape `[N, D]`."""
-    x = val_x.detach().to(device="cpu", dtype=torch.float32)
-    y = val_y.detach().to(device="cpu", dtype=torch.float32)
+    x = val_x.detach().to(device=device, dtype=torch.float32)
+    y = val_y.detach().to(device=device, dtype=torch.float32)
     if x.ndim != 2 or y.ndim != 2:
         raise ValueError("evaluate_key expects 2D [N, D] tensors")
 
-    mu_x = key.mu_x.to(torch.float32)
-    mu_y = key.mu_y.to(torch.float32)
-    w = key.weight.to(torch.float32)
+    mu_x = key.mu_x.to(device=device,dtype=torch.float32)
+    mu_y = key.mu_y.to(device=device,dtype=torch.float32)
+    w = key.weight.to(device=device,dtype=torch.float32)
 
     y_hat = torch.nn.functional.linear(x - mu_x, w) + mu_y
 

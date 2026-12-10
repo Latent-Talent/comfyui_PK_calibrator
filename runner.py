@@ -207,15 +207,19 @@ def run(source, target, preset="krea2", source_clip_type="qwen_image",
                     m = re.search(r"\[(src|tgt)\]\s+(\d+)/(\d+) prompts", line)
                     l = re.search(r"\[lora\] (\d+)/(\d+) epochs", line)
                     fit = re.search(r"\[fit layer\]\s+\w+\s+\d+/(\d+)", line)
+                    stats = re.search(r"\[stats progress\]\s+(\d+)/(\d+) chunks",line)
                     progress = last
                     if m:
                         progress = (0 if m[1] == "src" else 35) + int(35 * int(m[2]) / max(1, int(m[3])))
                     elif "Target encoding done" in line:
                         progress = 70
+                    elif stats:
+                        progress=70+int(6*int(stats[1])/max(1,int(stats[2])))
                     elif fit:
                         fit_layers += 1
                         limit = 80 if method == "ridge_lora" else 97
-                        progress = min(limit, 70 + int((limit-70) * fit_layers / max(1, fit_total * int(fit[1]))))
+                        base=max(76,last if fit_layers==1 else 76)
+                        progress = min(limit, base + int((limit-base) * fit_layers / max(1, fit_total * int(fit[1]))))
                     elif l:
                         progress = 80 + int(19 * int(l[1]) / max(1, int(l[2])))
                     elif "saved " in line:
