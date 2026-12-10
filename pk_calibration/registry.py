@@ -39,7 +39,7 @@ COMFY_PRESETS: dict[str, ComfyPreset] = {
         target_layer_norm=True,
         flatten_layers=False,
         suffix_tokens=7,  # <|im_end|>, \n, <|im_start|>, assistant, \n, <think>, \n
-        clip_type_target="qwen_image",
+        clip_type_target="moss_image",
     ),
 }
 
@@ -56,7 +56,7 @@ class Architecture:
 
 ARCHITECTURES={
     "krea2":Architecture("krea2","Krea 2","krea2",12,2560,True),
-    "moss_image":Architecture("moss_image","MOSS-Image","qwen_image",1,4096,False),
+    "moss_image":Architecture("moss_image","MOSS-Image","moss_image",1,4096,False),
     "anima":Architecture("anima","Anima","stable_diffusion",1,anima.DIM,False),
     "flux3":Architecture("flux3","FLUX.3 (text only)","flux3",len(flux3.LAYERS),flux3.DIM,True),
 }
@@ -67,12 +67,15 @@ if set(COMFY_PRESETS)!=set(ARCHITECTURES):
 
 def architecture_options(clip_types):
     return [{"value":name,"label":arch.label} for name,arch in ARCHITECTURES.items()
-            if arch.clip_type in clip_types]
+            if arch.clip_type in clip_types or (name=="moss_image" and "qwen_image" in clip_types)]
 
 def validate_target_loader(preset,requested,clip_types):
     if preset not in ARCHITECTURES:
         raise ValueError("Unsupported calibration architecture.")
     native=ARCHITECTURES[preset].clip_type
+    # Older ComfyUI exposes Qwen3.5 text encoding through qwen_image.
+    if preset=="moss_image" and native not in clip_types:
+        native="qwen_image"
     loader=native if requested=="auto" else requested
     if preset=="flux3" and loader!="flux3":
         raise ValueError("FLUX.3 calibration requires the native flux3 target CLIP type.")

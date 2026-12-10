@@ -254,7 +254,8 @@ def encode_with_key(
     if clip is None:
         raise ValueError("PlatoKeyEncode requires a valid CLIP text encoder input.")
 
-    if key.meta.target_preset == "anima":
+    from . import qwen4
+    if key.meta.target_preset == "anima" or qwen4.is_native(clip):
         patched = patch_clip_with_key(clip, key, contrast=contrast, scale_multiplier=scale_multiplier,
                                      norm_match=norm_match, honor_key_template=honor_key_template,
                                      honor_key_layer=honor_key_layer, transform_pooled=transform_pooled)
@@ -322,6 +323,13 @@ def patch_clip_with_key(
 
     if getattr(clip,"_pk_calibrator_patched",False):
         raise ValueError("CLIP is already patched by Plato Key Calibrator. Use the original source CLIP.")
+    from . import qwen4
+    if qwen4.is_native(clip):
+        return qwen4.patch_native(clip,key,contrast=contrast,scale_multiplier=scale_multiplier,
+                                 norm_match=norm_match,honor_key_template=honor_key_template,
+                                 honor_key_layer=honor_key_layer,transform_pooled=transform_pooled)
+    if key.meta.source_contract==qwen4.CONTRACT:
+        raise ValueError("This key requires the native Qwen4 CLIP loader")
     patched = clip.clone() if hasattr(clip, "clone") else clip
     patched._pk_calibrator_patched=True
     is_flux=key.meta.target_preset=="flux3"

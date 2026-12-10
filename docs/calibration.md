@@ -138,3 +138,34 @@ The Calibrator provides its own direct Patch CLIP node and composable inference 
 ### FLUX.3 (experimental, text only)
 
 Select FLUX.3 (text only), a plain native Qwen-family source (such as Qwen3.5 with qwen_image loader), and the native FLUX.3 Qwen3-VL-4B target with target loader Auto/flux3. Requires ComfyUI's native FLUX3 CLIPType. Eight independent taps [4,8,12,16,20,24,28,32], no layer normalization, full instruct prompt and padding to a multiple of 80 are used. Source taps scale from the target depth of 36; target taps cannot be changed. The maximum length is the unpadded formatted token count; increase it or use shorter prompts if exceeded. Both source and target use their native padding token and native encoder position behavior, with text byte-span alignment and up to eight sampled pad pairs per prompt. The mapped output has 20,480 features, no source attention mask and no pooled output. Cross-tokenizer sequence lengths may differ from the original target. Reference image/vision inputs and non-Qwen encoders are not implemented. Use the locally provided Patch CLIP node with a FLUX.3 key. Real GPU and image-quality validation remain required.
+
+
+## Native Qwen4 donor: Krea2 and MOSS-Image
+
+Update both this extension and ComfyUI-Native-LLM-API (qwen4-dev, PK
+hidden-state session interface). In the calibration modal choose the exact
+native converted Qwen4 checkpoint you intend to run, source CLIP type
+`qwen_image`, and either `krea2` or `moss_image` as the target preset.
+Use the native target checkpoint: Qwen3-VL-4B for Krea2, Qwen3.5-9B for
+MOSS-Image. Set target type Auto; current ComfyUI uses its native MOSS
+loader. Select a prepared image-prompt dataset, Ridge or Ridge Norm,
+batch size 1, and automatic layers. Start with quick test before a
+production run. Krea2 maps 12 independent Qwen4 taps to 12 target taps;
+MOSS uses the final learned Qwen4 mixer and one target layer.
+The source worker explicitly loads the installed native Qwen4 backend
+without starting the API server. It keeps the donor admitted across
+prompts, encodes one unpadded prompt at a time, and uses the existing
+sparse PLE path. Native BF16 activations are cached without FP16 rounding.
+Qwen4 uses the raw target chat template and byte-boundary alignment, not
+a second LLM chat template or H3's published forced segmentation. Source
+and target sequence lengths can differ at inference. Qwen4 intermediate
+taps use residual-stream means; final tap uses its learned mixer, without
+additional layer normalization. Metadata records this feature contract
+and a sampled checkpoint fingerprint (not a full-file cryptographic hash).
+Use the same Qwen4 checkpoint with the existing **Patch CLIP (Plato Key)**
+or **Plato Key Encode** node. The native bridge uses identical features
+and template/prefix processing at inference and returns Krea2 30720-wide
+or MOSS 4096-wide text conditioning. No H3 LoRA or PK is involved.
+Image/video inputs, scheduled CLIP hooks and other target presets are
+not supported by this Qwen4 bridge. Real-checkpoint parity, metrics and
+generated-image quality require local GPU validation.

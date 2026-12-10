@@ -61,6 +61,8 @@ class PlatoKeyMeta:
     """Metadata stored in the `.safetensors` header describing how a key was calibrated."""
 
     source_model: str = ""
+    source_contract: str = ""
+    source_checkpoint_signature: str = ""
     target_model: str = ""
     target_preset: str = ""  # e.g. "moss_image", "qwen35_default", "generic"
     method: str = "procrustes"  # "procrustes", "procrustes_norm", "ridge", "ridge_norm", "procrustes_pca"
@@ -165,6 +167,8 @@ class PlatoKeyMeta:
 
         return cls(
             source_model=str(_get("source_model", "")),
+            source_contract=str(_get("source_contract", "")),
+            source_checkpoint_signature=str(_get("source_checkpoint_signature", "")),
             target_model=str(_get("target_model", "")),
             target_preset=str(_get("target_preset", "")),
             method=str(_get("method", "procrustes")),

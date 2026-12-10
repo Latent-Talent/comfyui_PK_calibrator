@@ -53,8 +53,8 @@ from .math import (  # noqa: E402
 from .prompt_corpus import gather_calibration_prompts  # noqa: E402
 
 
-from .registry import COMFY_PRESETS
-from . import flux3, anima
+from .registry import COMFY_PRESETS, ARCHITECTURES, validate_target_loader
+from . import flux3, anima, qwen4
 
 
 def proportional_source_layers(target_layers: list[int], target_num_layers: int, source_num_layers: int) -> list[int]:
@@ -153,6 +153,8 @@ def align_token_sequences(
 
 def _get_hf_tokenizer(clip: Any) -> Any:
     tok = clip.tokenizer
+    if qwen4.is_native(clip):
+        return tok.backend
     inner = getattr(tok, getattr(tok, "clip", ""), None)
     if inner is None:
         inner = getattr(tok, "qwen3_06b", None)
@@ -162,6 +164,8 @@ def _get_hf_tokenizer(clip: Any) -> Any:
 def _load_comfy_clip(ckpt_path: str, clip_type_name: str):
     import comfy.sd
 
+    if qwen4.is_bundle(ckpt_path):
+        return qwen4.load_worker_clip(ckpt_path)
     clip_type = getattr(comfy.sd.CLIPType, clip_type_name.upper(), None)
     if clip_type is None:
         raise ValueError(f"CLIP type {clip_type_name!r} is not supported by the installed ComfyUI.")
@@ -170,6 +174,10 @@ def _load_comfy_clip(ckpt_path: str, clip_type_name: str):
 
 def _tokenize_prompt_ids(clip: Any, formatted: str, strip_prefix_mode: str, max_length: int, *, flux=False, anima_role=None) -> tuple[list[int], int]:
     """Tokenize `formatted` with ComfyUI's tokenizer and return `(full_ids, prefix_cut)`."""
+    if qwen4.is_native(clip):
+        if flux or anima_role:
+            raise ValueError("Native Qwen4 calibration currently supports Krea2 and MOSS-Image")
+        return qwen4.source_ids(clip,formatted,strip_prefix_mode,max_length)
     if anima_role == "source":
         tok_dict = anima.source_tokens(clip, formatted)
     elif anima_role == "target":
@@ -211,6 +219,9 @@ def _encode_comfy_batches(
     """
     import comfy.model_management
 
+    if qwen4.is_native(clip):
+        return qwen4.encode_batches(clip,full_id_lists,cuts,selected_post_cut_indices,
+                                    layer_spec=layer_spec,batch_size=batch_size,cache_dir=cache_dir,tag=tag)
     clip.load_model()
     device = clip.patcher.load_device
     inner_models = _inner_clip_models(clip.cond_stage_model)
@@ -484,8 +495,20 @@ def main(argv: list[str] | None = None) -> int:
         t1 = time.time()
         print(f"\n[pass 1/2] Loading source CLIP ({args.source_clip_type}): {args.source}", flush=True)
         src_clip = _load_comfy_clip(args.source, args.source_clip_type)
-        src_inner = _inner_clip_models(src_clip.cond_stage_model)[0]
-        src_num_layers = int(src_inner.num_layers)
+        native_qwen4=qwen4.is_native(src_clip)
+        src_contract=""
+        src_signature=""
+        if native_qwen4:
+            if preset.name not in qwen4.PRESETS:
+                raise ValueError("Native Qwen4 is currently supported for Krea2 and MOSS-Image")
+            info=src_clip.pk_source_info()
+            src_num_layers=int(info["num_layers"])
+            src_contract=info["contract"]
+            src_signature=qwen4.checkpoint_signature(args.source)
+            print(f"[pass 1/2] native Qwen4 donor contract={src_contract}; exact checkpoint sampled signature={src_signature}",flush=True)
+        else:
+            src_inner = _inner_clip_models(src_clip.cond_stage_model)[0]
+            src_num_layers = int(src_inner.num_layers)
         src_hf_tok = _get_hf_tokenizer(src_clip)
         is_flux=preset.name=="flux3"
         is_anima=preset.name=="anima"
@@ -555,12 +578,20 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"[pass 1/2] Done in {time.time() - t1:.1f}s (taps={n_taps_src}, d_source={d_source})", flush=True)
         _unload_comfy_clip(src_clip)
+        del src_clip
+        if not native_qwen4:
+            del src_inner
+        gc.collect()
 
         # --- PASS 2: Load target model, align token spans, encode & accumulate stats ---
         t2 = time.time()
-        tgt_clip_type = args.target_clip_type or preset.clip_type_target
+        import comfy.sd
+        tgt_clip_type = validate_target_loader(preset.name,args.target_clip_type or "auto",
+                                               [x.name.lower() for x in comfy.sd.CLIPType])
         print(f"\n[pass 2/2] Loading target CLIP ({tgt_clip_type}): {args.target}", flush=True)
         tgt_clip = _load_comfy_clip(args.target, tgt_clip_type)
+        if qwen4.is_native(tgt_clip):
+            raise ValueError("Select the native Krea2 or MOSS target text encoder, not another Qwen4 donor")
         tgt_inner = _inner_clip_models(tgt_clip.cond_stage_model)[0]
         tgt_num_layers = int(tgt_inner.num_layers)
         tgt_hf_tok = _get_hf_tokenizer(tgt_clip)
@@ -602,8 +633,11 @@ def main(argv: list[str] | None = None) -> int:
                     tgt_post_ids[i],
                     src_hf_tok,
                     tgt_hf_tok,
-                    suffix_tokens=preset.suffix_tokens,
-                    same_tokenizer=(src_post_ids[i] == tgt_post_ids[i]) if is_anima else same_tok,
+                    # Different Qwen4 special-token segmentation makes
+                    # positional suffix matching unsafe; align actual decoded
+                    # byte boundaries across the entire formatted sequence.
+                    suffix_tokens=0 if native_qwen4 else preset.suffix_tokens,
+                    same_tokenizer=(src_post_ids[i] == tgt_post_ids[i]) if (is_anima or native_qwen4) else same_tok,
                 )
             aligned_src_idx.append(si)
             aligned_tgt_idx.append(ti)
@@ -647,6 +681,12 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("Native Anima target returned unexpected hidden-state dimensions.")
         if is_flux and (n_taps_tgt!=8 or d_target!=flux3.DIM):
             raise ValueError("Native FLUX.3 target returned unexpected layer or feature dimensions.")
+        if native_qwen4:
+            arch=ARCHITECTURES[preset.name]
+            if n_taps_tgt!=arch.taps or d_target!=arch.dimension:
+                raise ValueError(f"Expected native {arch.label} target {arch.taps} x {arch.dimension}; got {n_taps_tgt} x {d_target}")
+            if args.concat_source_layers:
+                raise ValueError("Use independent Krea2 taps or a single MOSS source tap for native Qwen4")
         concat_src = bool(args.concat_source_layers)
         if concat_src:
             assert n_taps_tgt == 1, f"--concat-source-layers requires a single-layer target, got {n_taps_tgt}"
@@ -730,7 +770,9 @@ def main(argv: list[str] | None = None) -> int:
         target_preset=preset.name,
         source_layer=src_layer_str,
         target_layer=tgt_layer_str,
-        source_layer_norm=preset.target_layer_norm,
+        source_layer_norm=False if native_qwen4 else preset.target_layer_norm,
+        source_contract=src_contract,
+        source_checkpoint_signature=src_signature,
         target_layer_norm=preset.target_layer_norm,
         source_template=preset.template,
         strip_prompt=preset.strip_prompt,
