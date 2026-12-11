@@ -48,8 +48,12 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
     const promptHeader=el("div","",prompt,"pk-lightbox-prompt-header");
     const heading = el("strong", "Current prompt", promptHeader);
     const workflowButton = el("button", "Load workflow", promptHeader);
-    workflowButton.hidden = true;
+    workflowButton.hidden = typeof loadWorkflow !== "function";
+    workflowButton.disabled = true;
     workflowButton.title = "Load the embedded ComfyUI workflow without running it.";
+    const workflowStatus = el("p", "", prompt, "pk-review-lightbox-note");
+    workflowStatus.setAttribute("role", "status");
+    workflowStatus.hidden = typeof loadWorkflow !== "function";
     const deleteButton=el("button","Delete",promptHeader,"pk-delete-prompt");
     deleteButton.title="Delete this prompt from this dataset only.";
     const text = el("p", "", prompt, "pk-review-text");
@@ -83,7 +87,9 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
         if (previousKey === key) return;
         previousKey = key; const rev = ++revision;
         embeddedWorkflow = null;
-        workflowButton.hidden = workflowButton.disabled = true;
+        workflowButton.disabled = true;
+        workflowButton.hidden = typeof loadWorkflow !== "function";
+        workflowStatus.textContent = row?.imageId ? "Checking for workflow…" : "No original image to check.";
         const valid = () => alive() && rev === revision;
         prompt.scrollTop = 0; media.replaceChildren(); message.hidden = false;
         if (!row?.imageId) {
@@ -115,12 +121,15 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
                         workflowButton.title = "Load the embedded ComfyUI workflow without running it.";
                         workflowButton.hidden = false;
                         workflowButton.disabled = generating || navigating || deleting;
-                    } else if (result.workflow_status === "unavailable") {
-                        source.title = "Original image workflow metadata could not be checked.";
+                        workflowStatus.textContent = "Workflow found" + (result.workflow_source ? " · " + result.workflow_source : "");
+                    } else if (result.workflow_status === "none") {
+                        workflowStatus.textContent = result.workflow_detail || "No editable workflow found.";
+                    } else {
+                        workflowStatus.textContent = result.workflow_detail ? "Workflow check unavailable: " + result.workflow_detail : "Workflow check unavailable (restart ComfyUI and check server version).";
                     }
-                }).catch(() => {if (valid()) source.title = "Original image workflow metadata could not be checked.";});
+                }).catch(error => {if (valid()) workflowStatus.textContent = "Workflow check failed: " + (error?.message || "request failed");});
             }
-        } catch (error) { if (valid()) message.textContent = error.message || "Image lookup failed."; }
+        } catch (error) { if (valid()) {message.textContent = error.message || "Image lookup failed."; workflowStatus.textContent = "Workflow check unavailable: image lookup failed."; } }
     }
     async function navigate(direction) {
         if (!alive() || navigating || generating || deleting) return;
