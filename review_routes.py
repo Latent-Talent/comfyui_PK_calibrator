@@ -107,9 +107,13 @@ async def image_preview(request):
         status=await asyncio.to_thread(civitai_credentials.status)
         key=await asyncio.to_thread(civitai_credentials.resolve_key) if status["saved"] or status["environment"] else ""
         async with preview_slots:
-            result=await civitai_preview.lookup(ident,host,mask,key,rating_bits)
-            if data.get("include_workflow") is True:
-                result.update(await civitai_preview.check_workflow(result["url"]))
+            include_workflow=data.get("include_workflow") is True
+            if include_workflow:
+                result=await civitai_preview.lookup(ident,host,mask,key,rating_bits,include_workflow=True)
+                if result.get("workflow_status")!="available":
+                    result.update(await civitai_preview.check_workflow(result["url"]))
+            else:
+                result=await civitai_preview.lookup(ident,host,mask,key,rating_bits)
         return web.json_response(result,headers={"Cache-Control":"no-store"})
     except (ValueError,TypeError) as exc:
         return web.json_response({"error":str(exc)},status=400)
