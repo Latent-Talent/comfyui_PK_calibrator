@@ -60,6 +60,42 @@ class WorkflowTests(unittest.TestCase):
         for comment in (b"ASCII\0\0\0" + payload.encode(), b"UNICODE\0" + payload.encode("utf-16-be")):
             self.assertEqual(json.loads(module.workflow_from_metadata(comment)), json.loads(GRAPH))
 
+    def test_comfy_private_chunk(self):
+        metadata = PngImagePlugin.PngInfo()
+        metadata.add(b"comf", b"workflow\0" + GRAPH.encode("utf-8"))
+        detected = module.import_from_bytes(png(metadata))
+        self.assertEqual(detected["workflow_kind"], "graph")
+        self.assertEqual(json.loads(detected["workflow"]), json.loads(GRAPH))
+
+    def test_api_prompt_only(self):
+        metadata = PngImagePlugin.PngInfo()
+        api = {"1": {"class_type": "KSampler", "inputs": {"seed": 123}}}
+        metadata.add_text("prompt", json.dumps(api))
+        detected = module.import_from_bytes(png(metadata))
+        self.assertEqual(detected["workflow_kind"], "api")
+        self.assertEqual(json.loads(detected["workflow"]), api)
+
+    def test_parameters_only(self):
+        import base64
+        metadata = PngImagePlugin.PngInfo()
+        params = "portrait\nNegative prompt: blurry\nSteps: 20, Sampler: Euler, Seed: 42"
+        metadata.add_text("parameters", params)
+        detected = module.import_from_bytes(png(metadata))
+        self.assertEqual(detected["workflow_kind"], "parameters")
+        with Image.open(io.BytesIO(base64.b64decode(detected["workflow"]))) as image:
+            self.assertEqual(image.info["parameters"], params)
+
+    def test_plain_prompt_is_not_a_workflow(self):
+        metadata = PngImagePlugin.PngInfo()
+        metadata.add_text("prompt", "a portrait")
+        self.assertIsNone(module.import_from_bytes(png(metadata)))
+
+    def test_nullable_links_and_nonfinite_values(self):
+        graph = {"nodes": [{"type": "KSampler", "widgets_values": [float("nan")]}], "links": None}
+        detected = module.import_from_metadata({"workflow": graph})
+        self.assertEqual(detected["workflow_kind"], "graph")
+        self.assertIn("NaN", detected["workflow"])
+
     def test_bad_bytes(self):
         self.assertIsNone(module.workflow_from_bytes(b"not an image"))
 
