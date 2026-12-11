@@ -49,6 +49,17 @@ class WorkflowTests(unittest.TestCase):
         Image.new("RGB", (1, 1)).save(output, format="WEBP", exif=exif)
         self.assertEqual(module.workflow_from_bytes(output.getvalue()), GRAPH)
 
+    def test_civitai_meta_comfy(self):
+        graph = json.loads(GRAPH)
+        for value in ({"comfy": {"workflow": graph}}, {"comfy": json.dumps({"workflow": GRAPH})}, {"workflow": GRAPH}, graph):
+            self.assertEqual(json.loads(module.workflow_from_metadata(value)), graph)
+        self.assertIsNone(module.workflow_from_metadata({"workflow": "txt2img", "comfy": {"prompt": {"1": {"class_type": "KSampler"}}}}))
+
+    def test_legacy_user_comment(self):
+        payload = json.dumps({"workflow": GRAPH})
+        for comment in (b"ASCII\0\0\0" + payload.encode(), b"UNICODE\0" + payload.encode("utf-16-be")):
+            self.assertEqual(json.loads(module.workflow_from_metadata(comment)), json.loads(GRAPH))
+
     def test_bad_bytes(self):
         self.assertIsNone(module.workflow_from_bytes(b"not an image"))
 
