@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { openPromptImageViewer } from "./prompt_set_image_viewer.js?v=3";
+import { openPromptImageViewer } from "./prompt_set_image_viewer.js?v=4";
 
 const fields = ["prompt_set", "position", "order", "start", "end", "boundary", "stride", "seed"];
 const nodes = new Set();
@@ -102,6 +102,12 @@ function attach(node) {
                 await state.onDatasetChange(result);
                 window.dispatchEvent(new CustomEvent("pk:membership-deleted",{detail:{...result,source:state}}));
                 return result;
+            },
+            loadWorkflow: async (json, imageId) => {
+                // Use native import and missing-node handling without queuing execution.
+                const file = new File([json], "civitai-" + imageId + ".json", {type:"application/json"});
+                const result = await app.handleFile(file, undefined, {newWorkflow:true});
+                if (result === false) throw Error("ComfyUI did not load the workflow.");
             },
             request: data => request("/review/image", data),
             onClose: () => {state.viewer = null;}
