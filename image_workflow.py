@@ -59,7 +59,53 @@ def _graph_json(value):
     if not all(isinstance(node, dict) and isinstance(node.get("type"), str)
                for node in graph["nodes"]):
         return None
-    return value
+    # Reject JSON constants that the browser's native JSON importer cannot read.
+    try:
+        json.dumps(graph, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+        return value
+    except (ValueError, RecursionError):
+        return None
+
+
+def workflow_from_metadata(value, depth=0):
+    """Civitai exposes the graph in meta.comfy; accept only actual UI graphs."""
+    if depth > 4:
+        return None
+    if isinstance(value, bytes):
+        if len(value) > MAX_WORKFLOW_BYTES:
+            return None
+        if value.startswith(b"UNICODE\0"):
+            raw = value[8:]
+            encoding = "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else ("utf-16-le" if raw[1:2] == b"\0" else "utf-16-be")
+            value = raw.decode(encoding, errors="replace")
+        elif value.startswith(b"ASCII\0\0\0"):
+            value = value[8:].decode("utf-8", errors="replace")
+        else:
+            value = value.decode("utf-8", errors="replace")
+    if isinstance(value, str):
+        if len(value) > MAX_WORKFLOW_BYTES:
+            return None
+        value = value.strip("\0 \r\n\t")
+        if value.startswith("workflow:"):
+            value = value[len("workflow:"):]
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
+            return None
+    if not isinstance(value, dict):
+        return None
+    if isinstance(value.get("nodes"), list):
+        try:
+            raw = json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+        except (ValueError, TypeError, RecursionError):
+            return None
+        return _graph_json(raw)
+    for key in ("workflow", "comfy"):
+        if key in value:
+            graph = workflow_from_metadata(value[key], depth + 1)
+            if graph:
+                return graph
+    return None
 
 
 def workflow_from_bytes(data):
@@ -77,13 +123,16 @@ def workflow_from_bytes(data):
         with Image.open(io.BytesIO(data)) as image:
             if image.format not in ("WEBP", "JPEG"):
                 return None
-            for value in image.getexif().values():
-                if isinstance(value, bytes):
-                    value = value.decode("utf-8", errors="replace")
+            exif = image.getexif()
+            # WebP uses prefixed text; legacy JPEG may use nested EXIF UserComment.
+            values = list(exif.values()) + list(exif.get_ifd(34665).values())
+            for value in values:
                 if isinstance(value, str) and value.startswith("workflow:"):
                     graph = _graph_json(value[len("workflow:"):].rstrip("\0"))
-                    if graph is not None:
-                        return graph
+                else:
+                    graph = workflow_from_metadata(value)
+                if graph is not None:
+                    return graph
     except (OSError, ValueError, SyntaxError, TypeError, OverflowError, RecursionError,
             UnicodeError, zlib.error, Image.DecompressionBombError):
         return None
