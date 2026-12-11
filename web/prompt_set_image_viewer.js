@@ -9,6 +9,54 @@ function el(tag, text, parent, className) {
     return node;
 }
 
+function setCopyIcon(button, copied = false) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    for (const [name, value] of Object.entries({viewBox:"0 0 24 24",width:"18",height:"18",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"}))
+        svg.setAttribute(name, value);
+    const add = (tag, attrs) => {
+        const shape = document.createElementNS(ns, tag);
+        for (const [name, value] of Object.entries(attrs)) shape.setAttribute(name, value);
+        svg.append(shape);
+    };
+    if (copied) {
+        add("path", {d:"m5 12 4 4L19 6"});
+    } else {
+        add("rect", {x:"8",y:"8",width:"12",height:"12",rx:"2"});
+        add("path", {d:"M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"});
+    }
+    button.replaceChildren(svg);
+    button.title = copied ? "Copied" : "Copy prompt";
+    button.setAttribute("aria-label", button.title);
+}
+
+async function copyPrompt(value, dialog) {
+    if (navigator.clipboard?.writeText) {
+        try { await navigator.clipboard.writeText(value); return; } catch { /* HTTP or permission fallback */ }
+    }
+    const field = document.createElement("textarea");
+    const focused = document.activeElement;
+    const selection = document.getSelection();
+    const ranges = selection ? Array.from({length: selection.rangeCount}, (_, i) => selection.getRangeAt(i).cloneRange()) : [];
+    field.value = value;
+    field.readOnly = true;
+    field.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none";
+    dialog.append(field);
+    try {
+        field.focus({preventScroll:true});
+        field.select();
+        field.setSelectionRange(0, field.value.length);
+        if (!document.execCommand("copy")) throw Error("Clipboard unavailable");
+    } finally {
+        field.remove();
+        focused?.focus?.({preventScroll:true});
+        if (selection) {
+            selection.removeAllRanges();
+            for (const range of ranges) selection.addRange(range);
+        }
+    }
+}
+
 function installStyle() {
     if (document.getElementById("pk-node-image-viewer-style")) return;
     const style = el("style", "", document.head);
@@ -23,6 +71,12 @@ function installStyle() {
         .pk-node-image-viewer button:disabled{opacity:.5;cursor:default}
         .pk-node-image-viewer [hidden]{display:none!important}
         .pk-node-image-viewer .pk-review-text{user-select:text}
+        .pk-node-image-viewer .pk-lightbox-prompt-header{justify-content:flex-start;flex-wrap:wrap}
+        .pk-node-image-viewer .pk-lightbox-prompt-header strong{margin-right:auto}
+        .pk-node-image-viewer .pk-copy-prompt{display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;padding:6px;flex-shrink:0}
+        .pk-node-image-viewer .pk-open-civitai{padding:6px 12px;min-height:32px;font-size:12px}
+        .pk-node-image-viewer .pk-copy-feedback{font-size:11px;color:var(--pk-muted);margin:0}
+        @media(pointer:coarse){.pk-node-image-viewer .pk-copy-prompt,.pk-node-image-viewer .pk-open-civitai{min-height:44px;min-width:44px}}
         .pk-node-image-viewer .pk-generate-prompt{background:#246a9c;color:#fff;border-color:#246a9c;white-space:normal}
     `;
 }
@@ -47,6 +101,13 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
     const prompt = el("div", "", body, "pk-review-lightbox-prompt");
     const promptHeader=el("div","",prompt,"pk-lightbox-prompt-header");
     const heading = el("strong", "Current prompt", promptHeader);
+    const copyButton = el("button", "", promptHeader, "pk-copy-prompt");
+    copyButton.type = "button";
+    copyButton.disabled = true;
+    setCopyIcon(copyButton);
+    const copyFeedback = el("p", "", prompt, "pk-copy-feedback");
+    copyFeedback.setAttribute("role", "status");
+    copyFeedback.hidden = true;
     const workflowButton = el("button", "Load workflow", promptHeader);
     workflowButton.hidden = typeof loadWorkflow !== "function";
     workflowButton.disabled = true;
@@ -60,11 +121,19 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
     el("p", "The current prompt may differ from the original image after editing or rewriting.", prompt, "pk-review-lightbox-note");
     let revision = 0, closed = false, navigating = false, generating = false, deleting = false, previousKey = null;
     let queueStatus = "";
-    let embeddedWorkflow = null;
+    let embeddedWorkflow = null, copyTimer = null;
+    function resetCopyFeedback() {
+        clearTimeout(copyTimer);
+        copyTimer = null;
+        setCopyIcon(copyButton);
+        copyFeedback.textContent = "";
+        copyFeedback.hidden = true;
+    }
     const alive = () => !closed && dialog.open;
     function close() {
         if (closed) return;
         closed = true; revision++;
+        clearTimeout(copyTimer);
         if (dialog.open) dialog.close();
         host.remove(); onClose?.();
     }
@@ -82,10 +151,15 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
             + (queueStatus ? " · " + queueStatus : "");
         heading.textContent = row?.edited ? "Current prompt · Edited (session only)" : "Current prompt";
         const value = row?.text ?? "";
-        if (text.textContent !== value) text.textContent = value;
+        copyButton.disabled = busy || !value;
+        if (text.textContent !== value) {
+            text.textContent = value;
+            resetCopyFeedback();
+        }
         const key = row ? JSON.stringify([row.dataset, row.index, row.imageId]) : "";
         if (previousKey === key) return;
         previousKey = key; const rev = ++revision;
+        resetCopyFeedback();
         embeddedWorkflow = null;
         workflowButton.disabled = true;
         workflowButton.hidden = typeof loadWorkflow !== "function";
@@ -108,8 +182,10 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
             img.referrerPolicy = "no-referrer"; img.decoding = "async";
             img.onload = () => { if (valid()) {message.hidden = true; link.hidden = false;} };
             img.onerror = () => { if (valid()) {link.remove(); message.hidden = false; message.textContent = "Image could not be loaded from Civitai.";} };
-            const source = el("a", "Open on Civitai", media, "pk-review-lightbox-source");
-            source.href = info.page_url; source.target = "_blank"; source.rel = "noopener noreferrer";
+            const source = el("button", "Open on Civitai", media, "pk-review-lightbox-source pk-open-civitai");
+            source.type = "button";
+            source.title = "Open the original Civitai image page in a new tab";
+            source.onclick = () => { if (valid()) window.open(info.page_url, "_blank", "noopener,noreferrer"); };
             message.textContent = "Loading image…"; img.src = info.url;
             if (typeof loadWorkflow === "function") {
                 // Do not delay the visible image while downloading its metadata.
@@ -134,7 +210,7 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
     async function navigate(direction) {
         if (!alive() || navigating || generating || deleting) return;
         navigating = true; queueStatus = "";
-        back.disabled = forward.disabled = run.disabled = deleteButton.disabled = workflowButton.disabled = true;
+        back.disabled = forward.disabled = run.disabled = deleteButton.disabled = workflowButton.disabled = copyButton.disabled = true;
         try { await move(direction); }
         finally { navigating = false; void refresh(); }
     }
@@ -154,6 +230,24 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
             generating = false;
             void refresh();
         }
+    };
+    copyButton.onclick = async () => {
+        if (!alive() || copyButton.disabled) return;
+        const value = String(get()?.text ?? "");
+        if (!value) return;
+        const rev = revision;
+        resetCopyFeedback();
+        try {
+            await copyPrompt(value, dialog);
+            if (!alive() || rev !== revision || String(get()?.text ?? "") !== value) return;
+            setCopyIcon(copyButton, true);
+            copyFeedback.textContent = "Prompt copied.";
+        } catch {
+            if (!alive() || rev !== revision || String(get()?.text ?? "") !== value) return;
+            copyFeedback.textContent = "Clipboard unavailable. Select the prompt text to copy it.";
+        }
+        copyFeedback.hidden = false;
+        copyTimer = setTimeout(resetCopyFeedback, 2000);
     };
     workflowButton.onclick = async () => {
         if (!alive() || workflowButton.disabled || !embeddedWorkflow) return;
