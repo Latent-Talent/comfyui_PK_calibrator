@@ -175,6 +175,7 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
         resetCopyFeedback();
         embeddedWorkflow = null;
         workflowButton.disabled = true;
+        workflowButton.textContent = "Load workflow";
         workflowButton.hidden = typeof loadWorkflow !== "function";
         workflowStatus.textContent = row?.imageId ? "Checking for workflow…" : "No original image to check.";
         const valid = () => alive() && rev === revision;
@@ -207,11 +208,13 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
                 void request({dataset: row.dataset, image_id: row.imageId, include_workflow: true}).then(result => {
                     if (!valid() || result.image_id !== row.imageId) return;
                     if (result.workflow_status === "available" && typeof result.workflow === "string" && result.workflow.length) {
-                        embeddedWorkflow = {json: result.workflow, imageId: row.imageId, key};
+                        const kind = result.workflow_kind || "graph";
+                        embeddedWorkflow = {json: result.workflow, imageId: row.imageId, key, kind};
+                        workflowButton.textContent = kind === "parameters" ? "Reconstruct workflow" : "Load workflow";
                         workflowButton.title = "Load the embedded ComfyUI workflow without running it.";
                         workflowButton.hidden = false;
                         workflowButton.disabled = generating || navigating || deleting;
-                        workflowStatus.textContent = "Workflow found" + (result.workflow_source ? " · " + result.workflow_source : "");
+                        workflowStatus.textContent = (kind === "parameters" ? "Generation settings found (reconstructed workflow)" : kind === "api" ? "API workflow found" : "Full workflow found") + (result.workflow_source ? " · " + result.workflow_source : "");
                     } else if (result.workflow_status === "none") {
                         workflowStatus.textContent = result.workflow_detail || "No editable workflow found.";
                     } else {
@@ -268,11 +271,12 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
         const row = get();
         const entry = embeddedWorkflow;
         if (!row || JSON.stringify([row.dataset, row.index, row.imageId]) !== entry.key) return;
-        if (!confirm("Load the embedded Civitai workflow into ComfyUI?\n\nSave any unsaved workflow changes first. The imported workflow will not be queued.")) return;
+        const action = entry.kind === "parameters" ? "Reconstruct a workflow from the image generation settings?" : "Load the embedded Civitai workflow into ComfyUI?";
+        if (!confirm(action + "\n\nSave any unsaved workflow changes first. The imported workflow will not be queued.")) return;
         workflowButton.disabled = true;
         close();
         try {
-            await loadWorkflow(entry.json, entry.imageId);
+            await loadWorkflow(entry.json, entry.imageId, entry.kind);
         } catch (error) {
             alert(error?.message || "Unable to load the embedded workflow.");
         }
