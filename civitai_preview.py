@@ -9,7 +9,7 @@ import asyncio
 import json
 from urllib.parse import urlsplit, urljoin
 
-from .image_workflow import MAX_IMAGE_BYTES, workflow_from_bytes, workflow_from_metadata
+from .image_workflow import MAX_IMAGE_BYTES, import_from_bytes, import_from_metadata
 
 import aiohttp
 
@@ -98,9 +98,9 @@ def result(data, ident, host, mask, rating_bits, include_workflow=False):
             raise RuntimeError("Civitai returned an unsupported image URL.")
         info = {"url": url, "image_id": ident, "page_url": f"https://{host}/images/{ident}"}
         if include_workflow:
-            graph = workflow_from_metadata(item.get("meta"))
-            if graph is not None:
-                info.update(workflow_status="available", workflow=graph, workflow_source="Civitai metadata")
+            detected = import_from_metadata(item.get("meta"))
+            if detected is not None:
+                info.update(detected, workflow_status="available", workflow_source="Civitai metadata")
         return info
     raise RuntimeError("Image unavailable. It may have been removed, restricted, or reclassified since collection.")
 
@@ -172,13 +172,14 @@ async def check_workflow(url):
                         fmt = "JPEG"
                     elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
                         fmt = "WebP"
+                    elif data[4:8] == b"ftyp" and data[8:12] in (b"avif", b"avis"):
+                        fmt = "AVIF"
                     else:
                         return unavailable("Unsupported image format")
-                    graph = await asyncio.to_thread(workflow_from_bytes, bytes(data))
-                    if graph is not None:
-                        return {"workflow_status": "available", "workflow": graph,
-                                "workflow_source": f"{fmt} metadata"}
-                    return {"workflow_status": "none", "workflow_detail": f"No editable workflow in {fmt} or Civitai metadata"}
+                    detected = await asyncio.to_thread(import_from_bytes, bytes(data))
+                    if detected is not None:
+                        return dict(detected, workflow_status="available", workflow_source=f"{fmt} metadata")
+                    return {"workflow_status": "none", "workflow_detail": f"No importable workflow in {fmt} or Civitai metadata ({len(data):,} bytes)"}
             return unavailable("Too many CDN redirects")
     except asyncio.TimeoutError:
         return unavailable("CDN request timed out")
