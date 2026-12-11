@@ -1,9 +1,10 @@
 """Bounded, in-memory detection of editable workflows in original images."""
+import base64
 import io
 import json
 import zlib
 
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
 MAX_WORKFLOW_BYTES = 4 * 1024 * 1024
@@ -16,7 +17,7 @@ def _inflate(data):
     return raw if len(raw) <= MAX_WORKFLOW_BYTES and reader.eof else None
 
 
-def _png_workflows(data):
+def _png_metadata(data):
     offset = 8
     while offset + 12 <= len(data):
         size = int.from_bytes(data[offset:offset + 4], "big")
@@ -24,16 +25,17 @@ def _png_workflows(data):
         end = offset + 12 + size
         if end > len(data) or kind == b"IEND":
             return
-        if kind in (b"tEXt", b"zTXt", b"iTXt"):
+        if kind in (b"tEXt", b"zTXt", b"iTXt", b"comf"):
             chunk = data[offset + 8:offset + 8 + size]
             name, sep, value = chunk.partition(b"\0")
-            if sep and name == b"workflow":
-                if kind == b"tEXt":
-                    yield value, "latin-1"
+            if sep and name.lower() in (b"workflow", b"prompt", b"parameters"):
+                key = name.decode("ascii").lower()
+                if kind in (b"tEXt", b"comf"):
+                    yield key, value, "utf-8"
                 elif kind == b"zTXt" and value[:1] == b"\0":
                     raw = _inflate(value[1:])
                     if raw is not None:
-                        yield raw, "latin-1"
+                        yield key, raw, "utf-8"
                 elif kind == b"iTXt" and len(value) >= 2 and value[1] == 0:
                     flag = value[0]
                     _, sep1, remaining = value[2:].partition(b"\0")
@@ -41,7 +43,7 @@ def _png_workflows(data):
                     if sep1 and sep2 and flag in (0, 1):
                         raw = _inflate(payload) if flag else payload
                         if raw is not None:
-                            yield raw, "utf-8"
+                            yield key, raw, "utf-8"
         offset = end
 
 
@@ -54,17 +56,15 @@ def _graph_json(value):
         return None
     if not isinstance(graph, dict) or not isinstance(graph.get("nodes"), list):
         return None
-    if not isinstance(graph.get("links"), list):
+    if "links" in graph and graph["links"] is not None and not isinstance(graph["links"], list):
+        return None
+    if not graph["nodes"]:
         return None
     if not all(isinstance(node, dict) and isinstance(node.get("type"), str)
                for node in graph["nodes"]):
         return None
-    # Reject JSON constants that the browser's native JSON importer cannot read.
-    try:
-        json.dumps(graph, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
-        return value
-    except (ValueError, RecursionError):
-        return None
+    # Native ComfyUI supports non-finite values in its JSON importer.
+    return value
 
 
 def workflow_from_metadata(value, depth=0):
@@ -86,7 +86,7 @@ def workflow_from_metadata(value, depth=0):
         if len(value) > MAX_WORKFLOW_BYTES:
             return None
         value = value.strip("\0 \r\n\t")
-        if value.startswith("workflow:"):
+        if value.lower().startswith("workflow:"):
             value = value[len("workflow:"):]
         try:
             value = json.loads(value)
@@ -96,44 +96,137 @@ def workflow_from_metadata(value, depth=0):
         return None
     if isinstance(value.get("nodes"), list):
         try:
-            raw = json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+            raw = json.dumps(value, ensure_ascii=True, separators=(",", ":"))
         except (ValueError, TypeError, RecursionError):
             return None
         return _graph_json(raw)
-    for key in ("workflow", "comfy"):
-        if key in value:
-            graph = workflow_from_metadata(value[key], depth + 1)
+    for key, nested in value.items():
+        if isinstance(key, str) and key.lower() in ("workflow", "comfy"):
+            graph = workflow_from_metadata(nested, depth + 1)
             if graph:
                 return graph
     return None
 
 
-def workflow_from_bytes(data):
-    """Return an embedded graph, never an API prompt or A1111 parameters."""
-    if len(data) > MAX_IMAGE_BYTES:
+def _decode(raw, encoding):
+    if len(raw) > MAX_WORKFLOW_BYTES:
         return None
     try:
+        return raw.decode(encoding)
+    except UnicodeError:
+        return raw.decode("latin-1") if encoding == "utf-8" else None
+
+
+def _metadata_from_bytes(data):
+    if len(data) > MAX_IMAGE_BYTES:
+        return {}
+    metadata = {}
+    try:
         if data.startswith(PNG_SIGNATURE):
-            for raw, encoding in _png_workflows(data):
-                if len(raw) <= MAX_WORKFLOW_BYTES:
-                    graph = _graph_json(raw.decode(encoding))
-                    if graph is not None:
-                        return graph
-            return None
+            for key, raw, encoding in _png_metadata(data):
+                value = _decode(raw, encoding)
+                if value is not None:
+                    metadata[key] = value
+            return metadata
         with Image.open(io.BytesIO(data)) as image:
-            if image.format not in ("WEBP", "JPEG"):
-                return None
+            if image.format not in ("WEBP", "JPEG", "AVIF"):
+                return metadata
             exif = image.getexif()
-            # WebP uses prefixed text; legacy JPEG may use nested EXIF UserComment.
             values = list(exif.values()) + list(exif.get_ifd(34665).values())
             for value in values:
-                if isinstance(value, str) and value.startswith("workflow:"):
-                    graph = _graph_json(value[len("workflow:"):].rstrip("\0"))
+                if isinstance(value, bytes):
+                    if len(value) > MAX_WORKFLOW_BYTES:
+                        continue
+                    if value.startswith(b"UNICODE\0"):
+                        raw = value[8:]
+                        enc = "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else ("utf-16-le" if raw[1:2] == b"\0" else "utf-16-be")
+                        value = raw.decode(enc, errors="replace")
+                    else:
+                        value = value.removeprefix(b"ASCII\0\0\0").decode("utf-8", errors="replace")
+                if not isinstance(value, str) or len(value) > MAX_WORKFLOW_BYTES:
+                    continue
+                value = value.strip("\0 \r\n\t")
+                key, sep, payload = value.partition(":")
+                if sep and key.lower() in ("workflow", "prompt", "parameters"):
+                    metadata[key.lower()] = payload
                 else:
-                    graph = workflow_from_metadata(value)
-                if graph is not None:
-                    return graph
+                    try:
+                        nested = json.loads(value)
+                    except (ValueError, RecursionError):
+                        continue
+                    if isinstance(nested, dict):
+                        for name in ("workflow", "prompt", "parameters", "comfy"):
+                            if name in nested:
+                                metadata[name] = nested[name]
     except (OSError, ValueError, SyntaxError, TypeError, OverflowError, RecursionError,
             UnicodeError, zlib.error, Image.DecompressionBombError):
+        pass
+    return metadata
+
+
+def workflow_from_bytes(data):
+    """Compatibility helper: only a complete editable graph."""
+    metadata = _metadata_from_bytes(data)
+    value = metadata.get("workflow")
+    if isinstance(value, str):
+        graph = _graph_json(value)
+        if graph is not None:
+            return graph
+    return workflow_from_metadata(metadata)
+
+
+def _api_json(value, depth=0):
+    if depth > 4:
         return None
+    if isinstance(value, str):
+        if len(value) > MAX_WORKFLOW_BYTES:
+            return None
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
+            return None
+    if not isinstance(value, dict) or not value:
+        return None
+    if all(isinstance(node, dict) and isinstance(node.get("class_type"), str)
+           and isinstance(node.get("inputs"), dict) for node in value.values()):
+        try:
+            raw = json.dumps(value, ensure_ascii=True, separators=(",", ":"))
+            return raw if len(raw) <= MAX_WORKFLOW_BYTES else None
+        except (TypeError, ValueError, RecursionError):
+            return None
+    for name in ("prompt", "comfy"):
+        if name in value:
+            result = _api_json(value[name], depth + 1)
+            if result:
+                return result
     return None
+
+
+def import_from_metadata(metadata):
+    """Mirror native import precedence: full graph, API graph, then A1111 settings."""
+    if not isinstance(metadata, dict):
+        return None
+    metadata = {key.lower(): value for key, value in metadata.items() if isinstance(key, str)}
+    graph = workflow_from_metadata(metadata)
+    if graph:
+        return {"workflow": graph, "workflow_kind": "graph"}
+    api = _api_json(metadata)
+    if api:
+        return {"workflow": api, "workflow_kind": "api"}
+    parameters = metadata.get("parameters")
+    if isinstance(parameters, str) and len(parameters.encode("utf-8")) <= MAX_WORKFLOW_BYTES:
+        # Same basic marker as the native A1111 importer; do not mistake plain prompts for settings.
+        marker = parameters.rfind("\nSteps:")
+        if marker > 0 and ":" in parameters[marker:]:
+            # Hand the native importer a tiny metadata-only PNG, not the original pixels.
+            info = PngImagePlugin.PngInfo()
+            info.add_itxt("parameters", parameters)
+            output = io.BytesIO()
+            Image.new("RGB", (1, 1)).save(output, format="PNG", pnginfo=info)
+            return {"workflow": base64.b64encode(output.getvalue()).decode("ascii"),
+                    "workflow_kind": "parameters"}
+    return None
+
+
+def import_from_bytes(data):
+    return import_from_metadata(_metadata_from_bytes(data))
