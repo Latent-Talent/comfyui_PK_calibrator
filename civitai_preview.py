@@ -2,11 +2,14 @@
 
 No image files are downloaded by the collector or stored in the library.
 The server resolves the authenticated API lookup; the browser displays the
-validated CDN URL without receiving the API key.
+validated CDN URL without receiving the API key. Optional workflow checks
+read original image metadata in memory without storing the image.
 """
 import asyncio
 import json
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
+
+from .image_workflow import MAX_IMAGE_BYTES, workflow_from_bytes
 
 import aiohttp
 
@@ -121,3 +124,54 @@ async def lookup(ident, host, mask, key, rating_bits):
                 return result(await response.json(), ident, host, mask, rating_bits)
         except (aiohttp.ClientError, asyncio.TimeoutError):
             raise RuntimeError("Could not contact Civitai. Try again later.") from None
+
+
+def original_url(url):
+    """Request the original rather than a transformed CDN thumbnail."""
+    if not valid_url(url):
+        raise ValueError("Invalid Civitai image URL.")
+    parts = urlsplit(url)
+    if parts.query:
+        return url
+    segments = parts.path.split("/")
+    if len(segments) >= 4 and segments[1] and segments[2]:
+        if "=" in segments[3]:
+            segments[3] = "original=true"
+        elif len(segments) == 4 and segments[3]:
+            segments.insert(3, "original=true")
+        else:
+            return url
+        candidate = urlunsplit(parts._replace(path="/".join(segments)))
+        if valid_url(candidate):
+            return candidate
+    return url
+
+
+async def check_workflow(url):
+    """Read only an authorized CDN URL; never forward Civitai API credentials."""
+    if not valid_url(url):
+        return {"workflow_status": "unavailable"}
+    original = original_url(url)
+    urls = (original,) if original == url else (original, url)
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12),
+                                         headers={"Accept": "image/*"}) as session:
+            for candidate in urls:
+                async with session.get(candidate, allow_redirects=False) as response:
+                    if response.status != 200:
+                        continue
+                    if response.content_length is not None and response.content_length > MAX_IMAGE_BYTES:
+                        return {"workflow_status": "unavailable"}
+                    data = bytearray()
+                    async for chunk in response.content.iter_chunked(64 * 1024):
+                        if len(data) + len(chunk) > MAX_IMAGE_BYTES:
+                            return {"workflow_status": "unavailable"}
+                        data.extend(chunk)
+                    workflow = await asyncio.to_thread(workflow_from_bytes, bytes(data))
+                    if workflow is not None:
+                        return {"workflow_status": "available", "workflow": workflow}
+                    if candidate == url:
+                        return {"workflow_status": "none"}
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, OSError):
+        pass
+    return {"workflow_status": "unavailable"}
