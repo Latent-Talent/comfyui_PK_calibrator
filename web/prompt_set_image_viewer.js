@@ -86,7 +86,7 @@ function installStyle() {
     `;
 }
 
-export function openPromptImageViewer({get, move, request, generate, remove, loadWorkflow, onClose}) {
+export function openPromptImageViewer({get, move, request, generate, remove, onClose}) {
     installStyle();
     const host = el("div", "", document.body, "pk-node-image-viewer");
     const dialog = el("dialog", "", host, "pk-review-lightbox");
@@ -117,20 +117,13 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
     const copyFeedback = el("p", "", prompt, "pk-copy-feedback");
     copyFeedback.setAttribute("role", "status");
     copyFeedback.hidden = true;
-    const workflowButton = el("button", "Load workflow", promptHeader);
-    workflowButton.hidden = typeof loadWorkflow !== "function";
-    workflowButton.disabled = true;
-    workflowButton.title = "Load the embedded ComfyUI workflow without running it.";
-    const workflowStatus = el("p", "", prompt, "pk-review-lightbox-note");
-    workflowStatus.setAttribute("role", "status");
-    workflowStatus.hidden = typeof loadWorkflow !== "function";
     const deleteButton=el("button","Delete",promptHeader,"pk-delete-prompt");
     deleteButton.title="Delete this prompt from this dataset only.";
     const text = el("p", "", prompt, "pk-review-text");
     el("p", "The current prompt may differ from the original image after editing or rewriting.", prompt, "pk-review-lightbox-note");
     let revision = 0, closed = false, navigating = false, generating = false, deleting = false, previousKey = null;
     let queueStatus = "", sourceUrl = null;
-    let embeddedWorkflow = null, copyTimer = null;
+    let copyTimer = null;
     function resetCopyFeedback() {
         clearTimeout(copyTimer);
         copyTimer = null;
@@ -154,7 +147,6 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
         forward.disabled = busy || !row || !row.canNext;
         run.disabled = busy || !row || typeof generate !== "function";
         deleteButton.disabled=busy||!row?.membershipToken||typeof remove!=="function";
-        workflowButton.disabled = busy || !embeddedWorkflow;
         source.disabled = busy || !sourceUrl;
         run.textContent = generating ? "Queuing…" : "Generate prompt";
         navigation.textContent = (row ? "Prompt " + row.index + " / " + row.total + " · " + row.dataset : "Loading prompt…")
@@ -173,11 +165,6 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
         source.disabled = true;
         source.onclick = null;
         resetCopyFeedback();
-        embeddedWorkflow = null;
-        workflowButton.disabled = true;
-        workflowButton.textContent = "Load workflow";
-        workflowButton.hidden = typeof loadWorkflow !== "function";
-        workflowStatus.textContent = row?.imageId ? "Checking for workflow…" : "No original image to check.";
         const valid = () => alive() && rev === revision;
         prompt.scrollTop = 0; media.replaceChildren(); message.hidden = false;
         if (!row?.imageId) {
@@ -202,32 +189,12 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
                 source.onclick = () => { if (valid() && !source.disabled) window.open(info.page_url, "_blank", "noopener,noreferrer"); };
             }
             message.textContent = "Loading image…"; img.src = info.url;
-            if (typeof loadWorkflow === "function") {
-                // Do not delay the visible image while downloading its metadata.
-                workflowButton.title = "Checking original image for a workflow…";
-                void request({dataset: row.dataset, image_id: row.imageId, include_workflow: true}).then(result => {
-                    if (!valid() || result.image_id !== row.imageId) return;
-                    if (result.workflow_status === "available" && typeof result.workflow === "string" && result.workflow.length) {
-                        const kind = result.workflow_kind || "graph";
-                        embeddedWorkflow = {json: result.workflow, imageId: row.imageId, key, kind};
-                        workflowButton.textContent = kind === "parameters" ? "Reconstruct workflow" : "Load workflow";
-                        workflowButton.title = "Load the embedded ComfyUI workflow without running it.";
-                        workflowButton.hidden = false;
-                        workflowButton.disabled = generating || navigating || deleting;
-                        workflowStatus.textContent = (kind === "parameters" ? "Generation settings found (reconstructed workflow)" : kind === "api" ? "API workflow found" : "Full workflow found") + (result.workflow_source ? " · " + result.workflow_source : "");
-                    } else if (result.workflow_status === "none") {
-                        workflowStatus.textContent = result.workflow_detail || "No editable workflow found.";
-                    } else {
-                        workflowStatus.textContent = result.workflow_detail ? "Workflow check unavailable: " + result.workflow_detail : "Workflow check unavailable (restart ComfyUI and check server version).";
-                    }
-                }).catch(error => {if (valid()) workflowStatus.textContent = "Workflow check failed: " + (error?.message || "request failed");});
-            }
-        } catch (error) { if (valid()) {message.textContent = error.message || "Image lookup failed."; workflowStatus.textContent = "Workflow check unavailable: image lookup failed."; } }
+        } catch (error) { if (valid()) message.textContent = error.message || "Image lookup failed."; }
     }
     async function navigate(direction) {
         if (!alive() || navigating || generating || deleting) return;
         navigating = true; queueStatus = "";
-        back.disabled = forward.disabled = run.disabled = deleteButton.disabled = workflowButton.disabled = copyButton.disabled = source.disabled = true;
+        back.disabled = forward.disabled = run.disabled = deleteButton.disabled = copyButton.disabled = source.disabled = true;
         try { await move(direction); }
         finally { navigating = false; void refresh(); }
     }
@@ -265,21 +232,6 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
         }
         copyFeedback.hidden = false;
         copyTimer = setTimeout(resetCopyFeedback, 2000);
-    };
-    workflowButton.onclick = async () => {
-        if (!alive() || workflowButton.disabled || !embeddedWorkflow) return;
-        const row = get();
-        const entry = embeddedWorkflow;
-        if (!row || JSON.stringify([row.dataset, row.index, row.imageId]) !== entry.key) return;
-        const action = entry.kind === "parameters" ? "Reconstruct a workflow from the image generation settings?" : "Load the embedded Civitai workflow into ComfyUI?";
-        if (!confirm(action + "\n\nSave any unsaved workflow changes first. The imported workflow will not be queued.")) return;
-        workflowButton.disabled = true;
-        close();
-        try {
-            await loadWorkflow(entry.json, entry.imageId, entry.kind);
-        } catch (error) {
-            alert(error?.message || "Unable to load the embedded workflow.");
-        }
     };
     deleteButton.onclick=async()=>{
         if(!alive()||deleteButton.disabled)return;
