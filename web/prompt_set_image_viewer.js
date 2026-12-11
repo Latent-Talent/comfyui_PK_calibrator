@@ -74,7 +74,12 @@ function installStyle() {
         .pk-node-image-viewer .pk-lightbox-prompt-header{justify-content:flex-start;flex-wrap:wrap}
         .pk-node-image-viewer .pk-lightbox-prompt-header strong{margin-right:auto}
         .pk-node-image-viewer .pk-copy-prompt{display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;padding:6px;flex-shrink:0}
-        .pk-node-image-viewer .pk-open-civitai{padding:6px 12px;min-height:32px;font-size:12px}
+        .pk-node-image-viewer .pk-review-lightbox-controls{grid-template-columns:minmax(0,1fr) auto auto minmax(0,1fr)}
+        .pk-node-image-viewer .pk-review-lightbox-controls .pk-open-civitai{grid-column:3;justify-self:center}
+        .pk-node-image-viewer .pk-review-lightbox-controls button:last-child{grid-column:4}
+        .pk-node-image-viewer .pk-review-lightbox-media{grid-template-rows:minmax(0,1fr);gap:0}
+        @media(max-width:540px){.pk-node-image-viewer .pk-review-lightbox-controls{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+            .pk-node-image-viewer .pk-review-lightbox-controls button{width:100%;min-width:0;padding:6px 4px;overflow-wrap:anywhere}}
         .pk-node-image-viewer .pk-copy-feedback{font-size:11px;color:var(--pk-muted);margin:0}
         @media(pointer:coarse){.pk-node-image-viewer .pk-copy-prompt,.pk-node-image-viewer .pk-open-civitai{min-height:44px;min-width:44px}}
         .pk-node-image-viewer .pk-generate-prompt{background:#246a9c;color:#fff;border-color:#246a9c;white-space:normal}
@@ -97,6 +102,10 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
     const back = el("button", "Previous", controls);
     const run = el("button", "Generate prompt", controls, "pk-generate-prompt");
     run.title = "Queue one run of the current ComfyUI workflow with the selected prompt.";
+    const source = el("button", "Open on Civitai", controls, "pk-open-civitai");
+    source.type = "button";
+    source.disabled = true;
+    source.title = "Open the original Civitai image page in a new tab";
     const forward = el("button", "Next", controls);
     const prompt = el("div", "", body, "pk-review-lightbox-prompt");
     const promptHeader=el("div","",prompt,"pk-lightbox-prompt-header");
@@ -120,7 +129,7 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
     const text = el("p", "", prompt, "pk-review-text");
     el("p", "The current prompt may differ from the original image after editing or rewriting.", prompt, "pk-review-lightbox-note");
     let revision = 0, closed = false, navigating = false, generating = false, deleting = false, previousKey = null;
-    let queueStatus = "";
+    let queueStatus = "", sourceUrl = null;
     let embeddedWorkflow = null, copyTimer = null;
     function resetCopyFeedback() {
         clearTimeout(copyTimer);
@@ -146,6 +155,7 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
         run.disabled = busy || !row || typeof generate !== "function";
         deleteButton.disabled=busy||!row?.membershipToken||typeof remove!=="function";
         workflowButton.disabled = busy || !embeddedWorkflow;
+        source.disabled = busy || !sourceUrl;
         run.textContent = generating ? "Queuing…" : "Generate prompt";
         navigation.textContent = (row ? "Prompt " + row.index + " / " + row.total + " · " + row.dataset : "Loading prompt…")
             + (queueStatus ? " · " + queueStatus : "");
@@ -159,6 +169,9 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
         const key = row ? JSON.stringify([row.dataset, row.index, row.imageId]) : "";
         if (previousKey === key) return;
         previousKey = key; const rev = ++revision;
+        sourceUrl = null;
+        source.disabled = true;
+        source.onclick = null;
         resetCopyFeedback();
         embeddedWorkflow = null;
         workflowButton.disabled = true;
@@ -182,10 +195,11 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
             img.referrerPolicy = "no-referrer"; img.decoding = "async";
             img.onload = () => { if (valid()) {message.hidden = true; link.hidden = false;} };
             img.onerror = () => { if (valid()) {link.remove(); message.hidden = false; message.textContent = "Image could not be loaded from Civitai.";} };
-            const source = el("button", "Open on Civitai", media, "pk-review-lightbox-source pk-open-civitai");
-            source.type = "button";
-            source.title = "Open the original Civitai image page in a new tab";
-            source.onclick = () => { if (valid()) window.open(info.page_url, "_blank", "noopener,noreferrer"); };
+            if (typeof info.page_url === "string" && info.page_url) {
+                sourceUrl = info.page_url;
+                source.disabled = generating || navigating || deleting;
+                source.onclick = () => { if (valid() && !source.disabled) window.open(info.page_url, "_blank", "noopener,noreferrer"); };
+            }
             message.textContent = "Loading image…"; img.src = info.url;
             if (typeof loadWorkflow === "function") {
                 // Do not delay the visible image while downloading its metadata.
@@ -210,7 +224,7 @@ export function openPromptImageViewer({get, move, request, generate, remove, loa
     async function navigate(direction) {
         if (!alive() || navigating || generating || deleting) return;
         navigating = true; queueStatus = "";
-        back.disabled = forward.disabled = run.disabled = deleteButton.disabled = workflowButton.disabled = copyButton.disabled = true;
+        back.disabled = forward.disabled = run.disabled = deleteButton.disabled = workflowButton.disabled = copyButton.disabled = source.disabled = true;
         try { await move(direction); }
         finally { navigating = false; void refresh(); }
     }
