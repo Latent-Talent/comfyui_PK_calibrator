@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { openPromptImageViewer } from "./prompt_set_image_viewer.js?v=7";
+import { openPromptImageViewer } from "./prompt_set_image_viewer.js?v=8";
 
 const fields = ["prompt_set", "position", "order", "start", "end", "boundary", "stride", "seed"];
 const nodes = new Set();
@@ -103,9 +103,11 @@ function attach(node) {
                 window.dispatchEvent(new CustomEvent("pk:membership-deleted",{detail:{...result,source:state}}));
                 return result;
             },
-            loadWorkflow: async (json, imageId) => {
-                // Use native import and missing-node handling without queuing execution.
-                const file = new File([json], "civitai-" + imageId + ".json", {type:"application/json"});
+            loadWorkflow: async (payload, imageId, kind = "graph") => {
+                // Use the same importer as dragging the original image onto the canvas.
+                const file = kind === "parameters"
+                    ? new File([Uint8Array.from(atob(payload), c => c.charCodeAt(0))], "civitai-" + imageId + ".png", {type:"image/png"})
+                    : new File([payload], "civitai-" + imageId + ".json", {type:"application/json"});
                 const result = await app.handleFile(file, undefined, {newWorkflow:true});
                 if (result === false) throw Error("ComfyUI did not load the workflow.");
             },
