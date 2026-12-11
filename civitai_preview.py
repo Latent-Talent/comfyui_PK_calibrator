@@ -7,9 +7,9 @@ read original image metadata in memory without storing the image.
 """
 import asyncio
 import json
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit, urljoin
 
-from .image_workflow import MAX_IMAGE_BYTES, workflow_from_bytes
+from .image_workflow import MAX_IMAGE_BYTES, workflow_from_bytes, workflow_from_metadata
 
 import aiohttp
 
@@ -82,7 +82,7 @@ def valid_url(value):
         return False
 
 
-def result(data, ident, host, mask, rating_bits):
+def result(data, ident, host, mask, rating_bits, include_workflow=False):
     if not isinstance(data, dict) or not isinstance(data.get("items"), list):
         raise RuntimeError("Unexpected Civitai image response.")
     for item in data["items"]:
@@ -96,15 +96,22 @@ def result(data, ident, host, mask, rating_bits):
         url = item.get("url")
         if not valid_url(url):
             raise RuntimeError("Civitai returned an unsupported image URL.")
-        return {"url": url, "image_id": ident, "page_url": f"https://{host}/images/{ident}"}
+        info = {"url": url, "image_id": ident, "page_url": f"https://{host}/images/{ident}"}
+        if include_workflow:
+            graph = workflow_from_metadata(item.get("meta"))
+            if graph is not None:
+                info.update(workflow_status="available", workflow=graph, workflow_source="Civitai metadata")
+        return info
     raise RuntimeError("Image unavailable. It may have been removed, restricted, or reclassified since collection.")
 
 
-async def lookup(ident, host, mask, key, rating_bits):
+async def lookup(ident, host, mask, key, rating_bits, include_workflow=False):
     if not valid_host(host) or image_id(ident) is None or not rating_mask(mask):
         raise ValueError("Invalid Civitai image reference.")
     params = {"imageId": str(ident), "limit": "1", "type": "image",
               "browsingLevel": str(mask)}
+    if include_workflow:
+        params["withMeta"] = "true"
     headers = {"Accept": "application/json"}
     if key:
         headers["Authorization"] = "Bearer " + key
@@ -121,57 +128,59 @@ async def lookup(ident, host, mask, key, rating_bits):
                     raise RuntimeError("Image no longer available on Civitai.")
                 if response.status != 200:
                     raise RuntimeError(f"Civitai image lookup returned HTTP {response.status}.")
-                return result(await response.json(), ident, host, mask, rating_bits)
+                return result(await response.json(), ident, host, mask, rating_bits, include_workflow)
         except (aiohttp.ClientError, asyncio.TimeoutError):
             raise RuntimeError("Could not contact Civitai. Try again later.") from None
 
 
-def original_url(url):
-    """Request the original rather than a transformed CDN thumbnail."""
-    if not valid_url(url):
-        raise ValueError("Invalid Civitai image URL.")
-    parts = urlsplit(url)
-    if parts.query:
-        return url
-    segments = parts.path.split("/")
-    if len(segments) >= 4 and segments[1] and segments[2]:
-        if "=" in segments[3]:
-            segments[3] = "original=true"
-        elif len(segments) == 4 and segments[3]:
-            segments.insert(3, "original=true")
-        else:
-            return url
-        candidate = urlunsplit(parts._replace(path="/".join(segments)))
-        if valid_url(candidate):
-            return candidate
-    return url
-
-
 async def check_workflow(url):
-    """Read only an authorized CDN URL; never forward Civitai API credentials."""
+    """Inspect the API-authorized image URL exactly as returned.
+
+    The API already requests original delivery where permitted. Do not rewrite
+    signed or sanitized URLs, and never forward Civitai API credentials.
+    """
+    def unavailable(detail):
+        return {"workflow_status": "unavailable", "workflow_detail": detail}
+
     if not valid_url(url):
-        return {"workflow_status": "unavailable"}
-    original = original_url(url)
-    urls = (original,) if original == url else (original, url)
+        return unavailable("Unsupported CDN URL")
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12),
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15),
                                          headers={"Accept": "image/*"}) as session:
-            for candidate in urls:
+            candidate = url
+            for _ in range(4):
                 async with session.get(candidate, allow_redirects=False) as response:
-                    if response.status != 200:
+                    if response.status in (301, 302, 303, 307, 308):
+                        target = urljoin(candidate, response.headers.get("Location", ""))
+                        if not valid_url(target) or target == candidate:
+                            return unavailable("CDN redirect blocked")
+                        candidate = target
                         continue
+                    if response.status != 200:
+                        return unavailable(f"CDN HTTP {response.status}")
                     if response.content_length is not None and response.content_length > MAX_IMAGE_BYTES:
-                        return {"workflow_status": "unavailable"}
+                        return unavailable("Image exceeds 32 MiB inspection limit")
                     data = bytearray()
                     async for chunk in response.content.iter_chunked(64 * 1024):
                         if len(data) + len(chunk) > MAX_IMAGE_BYTES:
-                            return {"workflow_status": "unavailable"}
+                            return unavailable("Image exceeds 32 MiB inspection limit")
                         data.extend(chunk)
-                    workflow = await asyncio.to_thread(workflow_from_bytes, bytes(data))
-                    if workflow is not None:
-                        return {"workflow_status": "available", "workflow": workflow}
-                    if candidate == url:
-                        return {"workflow_status": "none"}
-    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, OSError):
-        pass
-    return {"workflow_status": "unavailable"}
+                    # Sniff bytes, not URL extension or the CDN content-type.
+                    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                        fmt = "PNG"
+                    elif data.startswith(b"\xff\xd8"):
+                        fmt = "JPEG"
+                    elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+                        fmt = "WebP"
+                    else:
+                        return unavailable("Unsupported image format")
+                    graph = await asyncio.to_thread(workflow_from_bytes, bytes(data))
+                    if graph is not None:
+                        return {"workflow_status": "available", "workflow": graph,
+                                "workflow_source": f"{fmt} metadata"}
+                    return {"workflow_status": "none", "workflow_detail": f"No editable workflow in {fmt} or Civitai metadata"}
+            return unavailable("Too many CDN redirects")
+    except asyncio.TimeoutError:
+        return unavailable("CDN request timed out")
+    except (aiohttp.ClientError, ValueError, OSError):
+        return unavailable("CDN download failed")
